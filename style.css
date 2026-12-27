@@ -2237,3 +2237,25 @@ dialog.zoom {
     font-size: 1.75rem;
   }
 }
+
+
+/* RONDEAU - Format uniforme des photos */
+.visual,
+.pic-stage {
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+}
+
+.visual img,
+.primary-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  padding: 0;
+}
+
+.thumbs img {
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+}

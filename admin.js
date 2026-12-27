@@ -541,6 +541,7 @@ function drawTone(i) {
   $("#toneFields").innerHTML = `<div class="tone-tools">
  <label>Nom de la couleur<input id="toneName" value="${esc(c.name)}" required maxlength="160" placeholder="Nom de la couleur"></label>
  <label>Pastille<input type="color" id="toneHex" value="${esc(c.hex)}" aria-label="Couleur de la pastille"></label>
+<label>Code HEX<input type="text" id="toneHexText" value="${esc(c.hex)}" placeholder="#FFFFFF" maxlength="7" pattern="#?[0-9a-fA-F]{6}" required></label>
  ${c.main ? '<strong class="main-tone">Couleur principale</strong>' : btn("mainTone", "Définir comme principale", "star")}
  ${tones.length > 1 ? mini("removeTone", "Supprimer cette couleur", "trash", i, "danger") : ""}</div>
  <div class="tone-stock"><h3>Tailles et stocks</h3>
@@ -553,8 +554,26 @@ function drawTone(i) {
     drawTabs();
   };
   $("#toneName").oninput = change;
-  $("#toneHex").oninput = change;
-  $("#toneHex").onchange = change;
+
+const syncColor = () => {
+  $("#toneHexText").value = $("#toneHex").value.toUpperCase();
+  change();
+};
+
+$("#toneHex").oninput = syncColor;
+$("#toneHex").onchange = syncColor;
+
+$("#toneHexText").oninput = () => {
+  const value = $("#toneHexText").value.trim();
+  if (/^#?[0-9a-fA-F]{6}$/.test(value)) {
+    $("#toneHex").value = "#" + value.replace("#", "");
+    change();
+  }
+};
+
+$("#toneHexText").onblur = () => {
+  syncColor();
+};
   $("#sizeName").onkeydown = (e) => {
     if (e.key === "Enter") {
       e.preventDefault();

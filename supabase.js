@@ -16,7 +16,7 @@ async function rpc(name, args = {}) {
   const { data, error } = await db.rpc(name, args);
   if (error) {
     if (error.code === "PGRST202" || error.code === "42883")
-      throw Error("La migration V1.3 est nécessaire. Consultez LIRE-MOI.txt.");
+      throw Error("La migration V1.4 est nécessaire. Consultez LIRE-MOI.txt.");
     if (error.code === "23505") throw Error("Ce nom, cette taille ou ce code existe déjà.");
     if (error.code === "23514") throw Error("Vérifiez les valeurs, le format et les dates.");
     if (error.code === "42501") throw Error("Accès refusé. Vérifiez vos droits et reconnectez-vous.");

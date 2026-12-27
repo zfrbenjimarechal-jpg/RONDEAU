@@ -57,11 +57,13 @@ function restoreCart() {
   const lines = load("panier");
   cart = [];
   for (const l of lines) {
-    if (!item(l?.id)?.tailles.includes(l.size) || !Number.isInteger(l.qty) || l.qty <= 0) continue;
-    const match = cart.find((x) => x.id === l.id && x.size === l.size);
-    const qty = Math.min(99, item(l.id).stock[l.size], (match?.qty || 0) + l.qty);
+    if (!l || !Number.isInteger(l.qty) || l.qty <= 0) continue;
+    const a = variantLine(l);
+    if (!a || !a.tailles.includes(l.size)) continue;
+    const match = cart.find((x) => x.id === l.id && x.colorId === a.colorId && x.size === l.size);
+    const qty = Math.min(99, a.stock[l.size], (match?.qty || 0) + l.qty);
     if (match) match.qty = qty;
-    else cart.push({ id: l.id, size: l.size, qty });
+    else cart.push({ id: l.id, colorId: a.colorId, size: l.size, qty });
   }
   favorites = unique(load("favoris").filter((id) => item(id)));
 }
@@ -103,15 +105,29 @@ function picture(a, idx = 0) {
 }
 const showPrice = (a) => (a.prix < a.initial ? `<s>${money(a.initial)}</s> ${money(a.prix)}` : money(a.prix));
 const net = (a) => Math.min(a.prix, discounted(a.initial, percent));
+function swatches(a, compact = false) {
+  const action = compact ? "cardTone" : "chooseTone";
+  return `<div class="swatches ${compact ? "compact" : ""}" role="group" aria-label="Couleurs de ${escapeText(a.nom)}">${a.colors.map((c) => `<button type="button" class="swatch" data-action="${action}" data-id="${a.id}" data-tone="${c.colorId}" title="${escapeText(c.couleur)}${c.tailles.length ? "" : " · Épuisé"}" aria-label="${escapeText(c.couleur)}${c.tailles.length ? "" : " · Épuisé"}" aria-pressed="${a.colorId === c.colorId}"><span style="--ink-swatch:${c.hex}"></span></button>`).join("")}</div>`;
+}
 function card(a) {
   return `<article class="card">
-    <a href="#article/${a.id}">
+    <a class="open-product" href="${productHash(a)}">
       <div class="visual">${picture(a)}</div>
       <div class="card-text"><h3>${escapeText(a.nom)}</h3><span>${showPrice(a)}</span></div>
       <p>${escapeText(a.couleur)}${a.tailles.length ? "" : " · Épuisé"}</p>
-    </a>${heart(a)}
+    </a>${a.colors.length > 1 ? swatches(a, true) : ""}${heart(a)}
   </article>`;
 }
+function changeCard(b) {
+  const a = variant(item(b.dataset.id), b.dataset.tone);
+  if (!a) return;
+  const root = b.closest(".card");
+  $(".open-product", root).href = productHash(a);
+  $(".visual", root).innerHTML = picture(a);
+  $("p", root).textContent = a.couleur + (a.tailles.length ? "" : " · Épuisé");
+  $$(".swatch", root).forEach((node) => node.setAttribute("aria-pressed", node === b));
+}
+
 function rail(products, title, route = "catalogue") {
   if (!products.length) return "";
   return `<section class="section rail">
@@ -126,48 +142,77 @@ function rail(products, title, route = "catalogue") {
 let sections = {};
 const banner = (k) =>
   SITE[k] ? `<img class="shop-banner" data-asset="${escapeText(SITE[k])}" alt="" src="images/logo.webp">` : "";
+function editionLink(c, number, detail = false) {
+  const first = c.items.map(item).find((x) => x?.photos?.length);
+  const path = c.cover || first?.photos[0];
+  const tag = detail ? "section" : "a";
+  const label = detail ? "h1" : "h3";
+  const title = escapeText(c.name);
+  const tone = c.signature === "games" ? "dark-edition" : "light-edition";
+  return `<${tag} class="edition ${tone} ${detail ? "edition-lead" : ""}" ${detail ? "" : `href="#${routeCollection(c)}"`}>
+ <div class="edition-copy">
+ <span class="kicker">Collection ${String(number).padStart(2, "0")}</span>
+ <${label}>${title}</${label}>
+ ${c.description ? `<p>${escapeText(c.description)}</p>` : ""}
+ ${detail ? "" : `<span class="edition-action">Découvrir ${icon("right")}</span>`}</div>
+ <div class="edition-art ${path ? "" : "fallback"}"><img ${path ? `data-asset="${escapeText(path)}"` : ""} src="images/wordmark.webp" alt=""></div>
+ </${tag}>`;
+}
+function editions() {
+  const groups = featuredCollections();
+  if (!groups.length) return "";
+  return `<section class="section editions"><h2>Collections</h2><div class="edition-grid">${groups.map((c, i) => editionLink(c, i + 1)).join("")}</div></section>`;
+}
 function home() {
   const target = COLLECTIONS.find((c) => c.id === SITE.target);
-  return `${banner("banner")}<section class="intro section"><h1>${escapeText(SITE.title || "RONDEAU")}</h1>${SITE.subtitle ? `<p>${escapeText(SITE.subtitle)}</p>` : ""}<a class="btn" href="#${target ? routeCollection(target) : "catalogue"}">${escapeText(SITE.button || "Découvrir la collection")}</a></section>
-   ${
-     SITE.showNew !== false
-       ? rail(
-           ARTICLES.filter((a) => a.nouveau),
-           "Nouveautés",
-         )
-       : ""
-   }
-   ${COLLECTIONS.filter((c) => c.featured)
-     .map((c) =>
-       rail(
-         ARTICLES.filter((a) => c.items.includes(a.id)),
-         escapeText(c.name),
-         routeCollection(c),
-       ),
-     )
-     .join("")}
-   ${
-     SITE.showCats !== false && ARTICLES.length
-       ? `<section class="categories section">
-    <h2>Par catégorie</h2><div class="cat-list">${CATEGORIES.map((c) => {
-      const products = ARTICLES.filter((a) => a.categorie === c.name);
-      return products.length
-        ? `<a href="#${routeCat(c)}"><div class="cat-img">${picture(products.at(-1))}</div><h3>${escapeText(c.name)}</h3></a>`
-        : "";
-    }).join("")}</div></section>`
-       : ""
-   }
-   ${banner("banner2")}`;
+  return `${banner("banner")}<section class="intro section brand-field"><h1>${escapeText(SITE.title || "RONDEAU")}</h1>
+ ${SITE.subtitle ? `<p>${escapeText(SITE.subtitle)}</p>` : ""}<a class="btn" href="#${target ? routeCollection(target) : "catalogue"}">${escapeText(SITE.button || "Découvrir la collection")}</a></section>
+ ${editions()}
+ ${
+   SITE.showNew !== false
+     ? rail(
+         ARTICLES.filter((a) => a.nouveau),
+         "Nouveautés",
+         "nouveautes",
+       )
+     : ""
+ }
+ ${
+   SITE.showCats !== false && ARTICLES.length
+     ? `<section class="categories section">
+ <h2>Par catégorie</h2><div class="cat-list">${CATEGORIES.map((c) => {
+   const products = ARTICLES.filter((a) => a.categorie === c.name);
+   return products.length
+     ? `<a href="#${routeCat(c)}"><div class="cat-img">${picture(products.at(-1))}</div><h3>${escapeText(c.name)}</h3></a>`
+     : "";
+ }).join("")}</div></section>`
+     : ""
+ }
+ ${banner("banner2")}`;
 }
+function navigation() {
+  document.body.classList.toggle("watermark", SITE.watermark !== false);
+  const lead = COLLECTIONS.filter((c) => c.signature);
+  const links = lead.map((c) => `<a href="#${routeCollection(c)}">${escapeText(c.name)}</a>`).join("");
+  const cats = CATEGORIES.slice(0, 3)
+    .map((c) => `<a href="#${routeCat(c)}">${escapeText(c.name)}</a>`)
+    .join("");
+  $(".desktop").innerHTML =
+    `<a href="#catalogue">Catalogue</a>${links || cats}<a href="#nouveautes">Nouveautés</a><button type="button" data-action="menu">Plus ${icon("down")}</button>`;
+  $("#mobile-collections")?.remove();
+  if (links)
+    $("#entete").insertAdjacentHTML(
+      "beforeend",
+      `<nav id="mobile-collections" aria-label="Collections">${links}</nav>`,
+    );
+}
+
 function personalize() {
   sections = { catalogue: "Tous les articles", nouveautes: "Nouveautés" };
   CATEGORIES.forEach((c) => (sections[routeCat(c)] = c.name));
   COLLECTIONS.forEach((c) => (sections[routeCollection(c)] = c.name));
   Object.assign(sections, { favoris: "Mes favoris", recherche: "Recherche" });
-  const nav = $(".desktop");
-  nav.innerHTML = `<a href="#nouveautes">Nouveautés</a>${CATEGORIES.slice(0, 3)
-    .map((c) => `<a href="#${routeCat(c)}">${escapeText(c.name)}</a>`)
-    .join("")}${CATEGORIES.length > 3 || COLLECTIONS.length ? '<button data-action="menu">Plus</button>' : ""}`;
+  navigation();
   $$(".logo img").forEach((image) => {
     if (SITE.logo) {
       image.src = "images/wordmark.webp";
@@ -231,10 +276,21 @@ let page = "accueil",
   photoIndex = 0;
 const sortNames = { default: "Sélection", low: "Prix croissant", high: "Prix décroissant", new: "Nouveautés" };
 function matches(a, term) {
-  const full = clean([a.nom, a.couleur, a.categorie, a.matiere, a.description, a.id].join(" "));
+  const full = clean(
+    [a.nom, ...a.colors.map((c) => c.couleur), a.categorie, a.matiere, a.description, a.id].join(" "),
+  );
   return clean(term)
     .split(/\s+/)
     .every((t) => full.includes(t));
+}
+// Lorsqu’une recherche nomme une couleur, présenter sa photo dès la liste.
+function matchingTone(colors, term) {
+  const request = " " + clean(term).replace(/\s+/g, " ") + " ";
+  return (
+    colors
+      .filter((c) => request.includes(" " + clean(c.couleur) + " "))
+      .sort((a, b) => b.couleur.length - a.couleur.length)[0] || colors[0]
+  );
 }
 function source() {
   switch (page) {
@@ -258,14 +314,17 @@ function filterList(list, options) {
   const found = list.filter(
     (a) =>
       (!options.cat.length || options.cat.includes(a.categorie)) &&
-      (!options.color.length || options.color.includes(a.couleur)) &&
-      (!options.size.length || options.size.some((v) => a.tailles.includes(v))) &&
+      a.colors.some((c) => compatible(c, options)) &&
       (!options.price || a.prix <= Number(options.price)),
   );
   if (options.sort === "low") found.sort((a, b) => a.prix - b.prix);
   if (options.sort === "high") found.sort((a, b) => b.prix - a.prix);
   if (options.sort === "new") found.sort((a, b) => Number(b.nouveau) - Number(a.nouveau));
-  return found;
+  return found.map((a) => {
+    const eligible = a.colors.filter((c) => compatible(c, options));
+    const c = page === "recherche" ? matchingTone(eligible, query) : eligible[0];
+    return variant(a, c.colorId);
+  });
 }
 function readOptions(params) {
   return {
@@ -320,8 +379,13 @@ function listing() {
         '<button class="btn" data-action="reset">Effacer les filtres</button>',
       );
   }
+  const group = COLLECTIONS.find((c) => routeCollection(c) === page);
+  const number = group
+    ? [...featuredCollections(), ...COLLECTIONS.filter((c) => !c.featured)].indexOf(group) + 1
+    : 0;
   return `<section class="section listing">
-    <div class="row titlebar"><h1>${title} <small>(${filtered.length})</small></h1>
+    ${group ? editionLink(group, number, true) : ""}
+    <div class="row titlebar">${group ? `<h2>Articles <small>(${filtered.length})</small></h2>` : `<h1>${title} <small>(${filtered.length})</small></h1>`}
     ${
       list.length
         ? `<div class="row filter-actions">
@@ -338,25 +402,128 @@ function listing() {
     ${chips.length ? `<div class="chips">${chips.join("")}<button class="under" data-action="reset">Effacer tout</button></div>` : ""}
     ${content}</section>`;
 }
+let currentTone = "";
+function chosen() {
+  return variant(item(currentId), currentTone);
+}
+function galleryArrows(a) {
+  if (a.photos.length < 2) return "";
+  return `<button type="button" class="pic-arrow back" data-action="picPrev" aria-label="Photo précédente">${icon("left")}</button>
+ <button type="button" class="pic-arrow forward" data-action="picNext" aria-label="Photo suivante">${icon("right")}</button>
+ <span class="pic-count" aria-live="polite">${photoIndex + 1} / ${a.photos.length}</span>`;
+}
+function galleryView(a) {
+  return `<div class="pic-stage" data-swipe>
+ <button type="button" class="primary-photo" data-action="zoom" aria-label="Agrandir la photo">${picture(a, photoIndex)}<span>${icon("zoom")}</span></button>
+ ${galleryArrows(a)}</div>
+ ${a.photos.length > 1 ? `<div class="thumbs">${a.photos.map((_, i) => `<button data-action="photo" data-index="${i}" aria-label="Photo ${i + 1}" aria-pressed="${i === photoIndex}">${picture(a, i)}</button>`).join("")}</div>` : ""}`;
+}
+function sizesMarkup(a) {
+  const sold = a.offered.filter((s) => !a.tailles.includes(s));
+  return `<p class="chosen-color" aria-live="polite">Couleur <strong>${escapeText(a.couleur)}</strong></p>
+ ${swatches(a)}
+ <div class="row size-title"><strong>Taille</strong>${a.offered[0] !== "Unique" ? '<button class="under" data-action="guide">Guide des tailles</button>' : ""}</div>
+ <div class="sizes" role="group" aria-label="Choisir la taille">${a.offered.map((s) => `<button type="button" aria-pressed="${selected === s}" data-action="size" data-size="${escapeText(s)}" ${a.stock[s] > 0 ? "" : 'disabled aria-label="' + escapeText(s) + ' en rupture"'}>${escapeText(s)}</button>`).join("")}</div>
+ ${sold.length ? `<p class="sold-sizes">En rupture · ${sold.map(escapeText).join(", ")}</p>` : ""}
+ <p id="sizeError" role="alert"></p>
+ <div class="row buy"><button class="btn" data-action="add" ${a.tailles.length ? "" : "disabled"}>${a.tailles.length ? "Ajouter au panier" : "Rupture de stock"}</button>${heart(a)}</div>`;
+}
+function defaultSize(a) {
+  return a.offered.length === 1 && a.tailles.length === 1 ? a.tailles[0] : "";
+}
+function changeColor(id) {
+  const a = variant(item(currentId), id);
+  if (!a || id === currentTone) return;
+  currentTone = id;
+  photoIndex = 0;
+  if (!a.tailles.includes(selected)) selected = defaultSize(a);
+  $(".gallery").innerHTML = galleryView(a);
+  $("#choice").innerHTML = sizesMarkup(a);
+  history.replaceState(null, "", productHash(a));
+  refresh();
+  $("#choice [aria-pressed=true].swatch")?.focus({ preventScroll: true });
+}
+function showPhoto(n) {
+  const a = chosen();
+  if (!a || a.photos.length < 2) return;
+  photoIndex = (n + a.photos.length) % a.photos.length;
+  $(".primary-photo img").outerHTML = picture(a, photoIndex);
+  $$(".thumbs button").forEach((el, i) => {
+    el.setAttribute("aria-pressed", i === photoIndex);
+    if (i === photoIndex) {
+      const row = el.parentElement;
+      const dx = el.getBoundingClientRect().left - row.getBoundingClientRect().left;
+      if (dx < 0 || dx + el.offsetWidth > row.clientWidth)
+        row.scrollLeft += dx - row.clientWidth / 2 + el.offsetWidth / 2;
+    }
+  });
+  if (panel.open && panel.classList.contains("zoom")) {
+    $(".zoom-image").classList.remove("magnified");
+    $(".zoom-image").setAttribute("aria-pressed", "false");
+    $(".zoom-image").innerHTML = picture(a, photoIndex);
+  }
+  $$(".pic-count").forEach((e) => (e.textContent = photoIndex + 1 + " / " + a.photos.length));
+}
+function zoomGallery() {
+  const a = chosen();
+  openPanel(
+    escapeText(a.nom) + " · " + escapeText(a.couleur),
+    `<div class="zoom-stage" data-swipe><button class="zoom-image" aria-label="Zoom" aria-pressed="false" data-action="magnify">${picture(a, photoIndex)}</button>${galleryArrows(a)}</div>`,
+    "",
+    "zoom",
+  );
+}
+let swipe = null,
+  ignoreTapUntil = 0;
+document.addEventListener(
+  "touchstart",
+  (e) => {
+    const root = e.target.closest("[data-swipe]");
+    swipe =
+      root && e.touches.length === 1 && !e.target.closest(".pic-arrow") && !e.target.closest(".magnified")
+        ? { x: e.touches[0].clientX, y: e.touches[0].clientY, root }
+        : null;
+  },
+  { passive: true },
+);
+document.addEventListener("touchcancel", () => (swipe = null), { passive: true });
+document.addEventListener(
+  "touchend",
+  (e) => {
+    const start = swipe;
+    swipe = null;
+    if (!start || e.touches.length || !start.root.isConnected) return;
+    const dx = e.changedTouches[0].clientX - start.x,
+      dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > 1.4 * Math.abs(dy)) {
+      ignoreTapUntil = performance.now() + 360;
+      showPhoto(photoIndex + (dx < 0 ? 1 : -1));
+    }
+  },
+  { passive: true },
+);
+document.addEventListener("keydown", (e) => {
+  if (page !== "article" || !chosen() || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (panel.open && !panel.classList.contains("zoom")) return;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    e.preventDefault();
+    showPhoto(photoIndex + (e.key === "ArrowRight" ? 1 : -1));
+  }
+});
+
 function product(a) {
+  currentTone = a.colorId;
   const cat = routeCat(CATEGORIES.find((c) => c.name === a.categorie));
-  selected = a.tailles.length === 1 ? a.tailles[0] : "";
+  selected = defaultSize(a);
   photoIndex = 0;
   const recs = ARTICLES.filter((p) => p.id !== a.id).slice(0, 4);
   return `<section class="section product">
     <nav class="crumb"><a href="#catalogue">Boutique</a> / <a href="#${cat}">${escapeText(a.categorie)}</a></nav>
     <div class="product-main">
-      <div class="gallery">
-        <button class="primary-photo" data-action="zoom" aria-label="Agrandir la photo">${picture(a)}<span>${icon("zoom")}</span></button>
-        ${a.photos.length > 1 ? `<div class="thumbs">${a.photos.map((_, i) => `<button data-action="photo" data-index="${i}" aria-label="Photo ${i + 1}" aria-pressed="${i === 0}">${picture(a, i)}</button>`).join("")}</div>` : ""}
-      </div>
+      <div class="gallery">${galleryView(a)}</div>
       <div class="details">
         <h1>${escapeText(a.nom)}</h1><p class="price">${showPrice(a)}</p>
-        <p>Couleur <strong>${escapeText(a.couleur)}</strong></p>
-        <div class="row size-title"><strong>Taille</strong>${a.tailles[0] !== "Unique" ? '<button class="under" data-action="guide">Guide des tailles</button>' : ""}</div>
-        <div class="sizes" role="group" aria-label="Choisir la taille">${a.tailles.map((s) => `<button aria-pressed="${selected === s}" data-action="size" data-size="${escapeText(s)}">${escapeText(s)}</button>`).join("")}</div>
-        <p id="sizeError" role="alert"></p>
-        <div class="row buy"><button class="btn" data-action="add" ${a.tailles.length ? "" : "disabled"}>${a.tailles.length ? "Ajouter au panier" : "Rupture de stock"}</button>${heart(a)}</div>
+        <div id="choice">${sizesMarkup(a)}</div>
         <p class="desc">${escapeText(a.description)}</p>
         <details><summary>Composition et entretien</summary><p>${escapeText([a.matiere, a.entretien].filter(Boolean).join(" · ") || "Informations à venir.")}</p></details>
         <details><summary>Livraison et retours</summary><p>${shipping()}</p></details>
@@ -379,7 +546,7 @@ function menu() {
   );
 }
 function mini(a) {
-  return `<a class="mini" href="#article/${a.id}">${picture(a)}<div><strong>${escapeText(a.nom)}</strong><p>${escapeText(a.couleur)}</p>${showPrice(a)}</div></a>`;
+  return `<a class="mini" href="${productHash(a)}">${picture(a)}<div><strong>${escapeText(a.nom)}</strong><p>${escapeText(a.couleur)}</p>${showPrice(a)}</div></a>`;
 }
 function search() {
   openPanel(
@@ -395,16 +562,17 @@ function search() {
 }
 function results() {
   const term = $("#query").value.trim();
-  const found = term ? ARTICLES.filter((a) => matches(a, term)) : ARTICLES.filter((a) => a.nouveau);
+  const found = term
+    ? ARTICLES.filter((a) => matches(a, term)).map((a) => variant(a, matchingTone(a.colors, term).colorId))
+    : ARTICLES.filter((a) => a.nouveau);
   $("#results").innerHTML =
     `<p class="meta" role="status">${!term ? "Nouveautés" : found.length ? found.length + " résultat" + (found.length > 1 ? "s" : "") : "Aucun résultat. Essaie une autre recherche."}</p>${found.map(mini).join("")}`;
 }
 function filters() {
   const list = source();
   const max = Math.ceil(Math.max(...list.map((a) => a.prix)));
-  const sizes = unique(list.flatMap((a) => a.tailles));
-  const order = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "Unique"];
-  sizes.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  const sizes = unique(list.flatMap((a) => a.colors.flatMap((c) => c.tailles)));
+  sizes.sort(compareSizes);
   function group(label, key, values) {
     return `<fieldset><legend>${label}</legend><div class="checks">${values
       .map(
@@ -418,7 +586,7 @@ function filters() {
     `<form id="options">
     ${group("Catégorie", "cat", unique(list.map((a) => a.categorie)))}
     ${group("Taille", "size", sizes)}
-    ${group("Couleur", "color", unique(list.map((a) => a.couleur)))}
+    ${group("Couleur", "color", unique(list.flatMap((a) => a.colors.map((c) => c.couleur))))}
     <fieldset><legend>Prix maximal</legend><div class="row range">
     <input id="max" type="range" min="0" max="${max}" name="price" value="${escapeText(options.price || max)}" aria-label="Prix maximal en euros"><output for="max"></output>
     </div></fieldset></form>`,
@@ -447,10 +615,10 @@ function showCart(added = false, review = false, feedback = "") {
   }
   const lines = cart
     .map((line, i) => {
-      const a = item(line.id);
+      const a = variantLine(line);
       return `<article class="line" data-line="${i}">
-      <a href="#article/${a.id}">${picture(a)}</a>
-      <div class="line-body"><div class="row"><a href="#article/${a.id}"><strong>${escapeText(a.nom)}</strong></a><span>${money(net(a) * line.qty)}</span></div>
+      <a href="${productHash(a)}">${picture(a)}</a>
+      <div class="line-body"><div class="row"><a href="${productHash(a)}"><strong>${escapeText(a.nom)}</strong></a><span>${money(net(a) * line.qty)}</span></div>
       <p>${escapeText(a.couleur)} · Taille ${escapeText(line.size)}</p>
       ${
         review
@@ -517,16 +685,16 @@ function guide() {
   );
 }
 function add() {
-  const a = item(currentId);
+  const a = chosen();
   if (!selected || !a.tailles.includes(selected)) {
     $("#sizeError").textContent = "Choisis une taille pour ajouter cet article.";
     $(".sizes button")?.focus({ preventScroll: true });
     return;
   }
-  const line = cart.find((l) => l.id === a.id && l.size === selected);
+  const line = cart.find((l) => l.id === a.id && l.colorId === a.colorId && l.size === selected);
   if (line && line.qty >= Math.min(99, a.stock[line.size])) return notify("Quantité maximale atteinte.");
   if (line) line.qty++;
-  else cart.push({ id: a.id, size: selected, qty: 1 });
+  else cart.push({ id: a.id, colorId: a.colorId, size: selected, qty: 1 });
   refresh(true);
   showCart(true);
 }
@@ -537,7 +705,7 @@ function moveLine(action, b) {
   else
     cart[i].qty = Math.min(
       99,
-      item(cart[i].id).stock[cart[i].size],
+      variantLine(cart[i]).stock[cart[i].size],
       Math.max(1, cart[i].qty + (action === "more" ? 1 : -1)),
     );
   refresh(true);
@@ -572,7 +740,7 @@ function render(keep = false) {
   options = readOptions(search);
   let title = "Boutique";
   if (page === "article" && item(id)) {
-    main.innerHTML = product(item(id));
+    main.innerHTML = product(variant(item(id), search.get("couleur")) || item(id));
     title = item(id).nom;
   } else if (page === "article") {
     main.innerHTML = empty("Article indisponible", "Cet article ne figure pas au catalogue.", shopLink);
@@ -696,17 +864,38 @@ document.addEventListener("click", (e) => {
       break;
     case "size":
       selected = size;
+      if (!chosen()?.tailles.includes(size)) return;
       $$(".sizes button").forEach((btn) => btn.setAttribute("aria-pressed", btn === b));
       $("#sizeError").textContent = "";
       break;
+    case "chooseTone":
+      changeColor(b.dataset.tone);
+      break;
+    case "cardTone":
+      changeCard(b);
+      break;
     case "photo":
-      photoIndex = Number(index);
-      $(".primary-photo img").outerHTML = picture(item(currentId), photoIndex);
-      $$(".thumbs button").forEach((btn) => btn.setAttribute("aria-pressed", btn === b));
+      showPhoto(Number(index));
+      break;
+    case "picPrev":
+      showPhoto(photoIndex - 1);
+      break;
+    case "picNext":
+      showPhoto(photoIndex + 1);
       break;
     case "zoom":
-      openPanel(escapeText(item(currentId).nom), picture(item(currentId), photoIndex), "", "zoom");
+      if (performance.now() >= ignoreTapUntil) zoomGallery();
       break;
+    case "magnify": {
+      if (performance.now() < ignoreTapUntil) break;
+      const on = b.classList.toggle("magnified");
+      b.setAttribute("aria-pressed", on);
+      if (on) {
+        b.scrollLeft = (b.scrollWidth - b.clientWidth) / 2;
+        b.scrollTop = (b.scrollHeight - b.clientHeight) / 2;
+      }
+      break;
+    }
     case "add":
       add();
       break;
@@ -766,7 +955,9 @@ async function sync() {
     }
     if (loaded && next === snapshot) return;
     const keep = loaded;
-    const prev = selected;
+    const prev = selected,
+      previousTone = currentTone,
+      previousPhoto = photoIndex;
     if (keep) medias.clear();
     const hadCart = panel.open && !!$(".amount", panel);
     importCatalogue(doc);
@@ -779,7 +970,15 @@ async function sync() {
     loaded = true;
     render(keep);
     snapshot = next;
-    if (keep && page === "article" && prev && item(currentId)?.tailles.includes(prev)) {
+    if (
+      keep &&
+      page === "article" &&
+      previousTone === currentTone &&
+      chosen() &&
+      previousPhoto < chosen().photos.length
+    )
+      showPhoto(previousPhoto);
+    if (keep && page === "article" && prev && previousTone === currentTone && chosen()?.tailles.includes(prev)) {
       $$(".sizes button")
         .find((b) => b.dataset.size === prev)
         ?.click();

@@ -14,7 +14,8 @@ const esc = (v) =>
 const money = (v) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(v);
 const date = (v) =>
   new Date(v).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const sum = (p) => Object.values(p.stock).reduce((a, b) => a + Number(b), 0);
+const toneTotal = (c) => Object.values(c.stock).reduce((a, b) => a + Number(b), 0);
+const sum = (p) => p.colors.reduce((n, c) => n + toneTotal(c), 0);
 const names = { owner: "Propriétaire", editor: "Éditeur", stock: "Gestionnaire de stock" };
 const actions = {
   product: "Fiche produit",
@@ -190,6 +191,7 @@ async function chargerProduits() {
   const uid = user?.id;
   const next = await rpc("rn_admin");
   if (!uid || user?.id !== uid) throw Error("Session fermée.");
+  if (next.version !== 14) throw Error("Installez la migration V1.4 avant de modifier les produits.");
   state = next;
   items = state.products.filter((p) => !p.removed);
   render();
@@ -251,7 +253,7 @@ function activity(events) {
     : empty("Pas encore d’activité", "Les prochains changements apparaîtront ici.", "activite");
 }
 function cell(p) {
-  return `<div class="row">${img(p.images[0])}<div class="cell"><b class="truncate" title="${esc(p.name)}">${esc(p.name)}</b><small class="truncate">${esc(p.category)} · ${esc(p.color)}</small></div></div>`;
+  return `<div class="row">${img(p.images[0])}<div class="cell"><b class="truncate" title="${esc(p.name)}">${esc(p.name)}</b><small class="truncate">${esc(p.category)} · ${esc(p.color)}${p.colors.length > 1 ? " + " + (p.colors.length - 1) : ""}</small></div></div>`;
 }
 function stockStatus(p) {
   const n = sum(p);
@@ -331,7 +333,7 @@ function listing(stock) {
     heading(
       stock ? "Stocks" : "Produits",
       stock
-        ? "Quantités par taille et par article. Seuil d’alerte par article de " + state.threshold + " unités."
+        ? "Quantités par article, couleur et taille. Seuil d’alerte par article de " + state.threshold + " unités."
         : "Gérez les fiches et leur visibilité en boutique.",
       stock ? "" : btn("new", "Ajouter un produit", "plus", "", "primary"),
     ) +
@@ -351,7 +353,7 @@ function fillList() {
     (p) =>
       p.removed === (f === "removed") &&
       (!c || p.categoryId === c) &&
-      [p.name, p.color, p.category].join(" ").toLowerCase().includes(q) &&
+      [p.name, ...p.colors.map((c) => c.name), p.category].join(" ").toLowerCase().includes(q) &&
       ({ low: sum(p) > 0 && sum(p) <= state.threshold, out: sum(p) === 0, active: p.active, draft: !p.active }[f] ??
         true),
   );
@@ -359,11 +361,17 @@ function fillList() {
     (p) =>
       `<tr><td>${cell(p)}</td>${
         stock
-          ? `<td>${esc(
-              Object.entries(p.stock)
-                .map(([k, v]) => k + " × " + v)
-                .join("  ·  ") || "—",
-            )}</td><td>${stockStatus(p)}</td><td>${btn("stock", "Ajuster", "edit", p.id)}</td>`
+          ? `<td class="stock-cell">${p.colors
+              .map(
+                (c) =>
+                  `<div class="stock-detail">${chip(c.hex)}<b>${esc(c.name)}</b> <span>${esc(
+                    Object.entries(c.stock)
+                      .map(([k, v]) => k + " × " + v)
+                      .join(" · ") || "—",
+                  )}</span></div>`,
+              )
+              .join("")}
+</td><td>${stockStatus(p)}</td><td>${btn("stock", "Ajuster", "edit", p.id)}</td>`
           : `<td>${p.sale != null ? `<s class="muted">${money(p.price)}</s> ` : ""}${money(p.sale ?? p.price)}</td><td>${sum(p)}</td><td>${p.removed ? "Corbeille" : status(p)}</td><td><div class="actions">${
               p.removed
                 ? btn("restore", "Restaurer", "reload", p.id)
@@ -394,7 +402,7 @@ function groupsView() {
             list.map(
               (
                 c,
-              ) => `<tr><td><strong>${esc(c.name)}</strong>${kind === "collection" ? `<br><small>${c.published ? (c.featured ? "À la une" : "En ligne") : "Brouillon"}</small>` : ""}</td>
+              ) => `<tr><td><div class="row">${kind === "collection" ? img(c.cover) : ""}<div><strong>${esc(c.name)}</strong>${kind === "collection" ? `<br><small>${c.published ? (c.featured ? "À la une" : "En ligne") : "Brouillon"}</small>` : ""}</div></div></td>
  <td>${items.filter((p) => (kind === "category" ? p.categoryId === c.id : c.items.includes(p.id))).length}</td><td>${c.position}</td><td>${mini(kind, "Modifier", "edit", c.id) + mini(kind === "category" ? "dropCategory" : "dropCollection", "Supprimer", "trash", c.id, "danger")}</td></tr>`,
             ),
           )
@@ -402,7 +410,7 @@ function groupsView() {
   return (
     heading(
       "Collections et catégories",
-      "Le premier rang s’affiche en premier. Les collections à la une apparaissent sur l’accueil.",
+      "Les collections publiées et à la une apparaissent sur l’accueil. Les deux collections principales ouvrent la liste.",
     ) +
     `<div class="stack">${group("collection", "Collections", state.collections)}${group("category", "Catégories", state.categories)}</div>`
   );
@@ -502,13 +510,146 @@ function openEditor(op, title, content, id = null, wide = false) {
   modal.showModal();
   modal.scrollTop = 0;
 }
-function sizes(p) {
-  const keys = [...new Set(["XS", "S", "M", "L", "XL", "XXL", "Unique", ...Object.keys(p.stock || {})])];
-  return `<div class="wide sizes">${keys.map((k) => `<label>${esc(k)}<input type="number" min="0" max="9999999" step="1" value="${p.stock?.[k] ?? 0}" data-size="${esc(k)}" required></label>`).join("")}</div>`;
+// État local d'une fiche. Les fichiers restent rattachés à la couleur tant que la fenêtre est ouverte.
+let tones = [],
+  toneIndex = 0;
+const usual = ["XS", "S", "M", "L", "XL", "XXL", "Unique"];
+const chip = (hex) => `<i class="color-chip" style="--swatch:${/^#[\da-f]{6}$/i.test(hex) ? hex : "#999999"}"></i>`;
+function newTone(first = false) {
+  return { id: null, main: first, name: "", hex: "#191919", stock: {}, files: [] };
+}
+function toneFrom(c, copy) {
+  const stock = Object.fromEntries(Object.entries(c.stock).map(([k, v]) => [k, copy ? 0 : v]));
+  return { ...c, id: copy ? null : c.id, stock, files: c.images.map((path) => ({ path })) };
+}
+function drawTabs() {
+  $("#toneTabs").innerHTML = tones
+    .map(
+      (c, i) =>
+        `<button type="button" class="tone-tab" data-op="tone" data-id="${i}" aria-pressed="${toneIndex === i}">${chip(c.hex)}<span>${esc(c.name || "Couleur " + (i + 1))}</span>${c.main ? icon("star") : ""}</button>`,
+    )
+    .join("");
+}
+function sizeControl(key, v, required = false) {
+  return `<label>${esc(key)}<input type="number" inputmode="numeric" min="0" max="2147483647" step="1" value="${esc(v ?? "")}" data-size="${esc(key)}" placeholder="—" ${required ? "required" : ""}></label>`;
+}
+function drawTone(i) {
+  toneIndex = i;
+  const c = tones[i];
+  files = c.files;
+  drawTabs();
+  $("#toneFields").innerHTML = `<div class="tone-tools">
+ <label>Nom de la couleur<input id="toneName" value="${esc(c.name)}" required maxlength="160" placeholder="Nom de la couleur"></label>
+ <label>Pastille<input type="color" id="toneHex" value="${esc(c.hex)}" aria-label="Couleur de la pastille"></label>
+ ${c.main ? '<strong class="main-tone">Couleur principale</strong>' : btn("mainTone", "Définir comme principale", "star")}
+ ${tones.length > 1 ? mini("removeTone", "Supprimer cette couleur", "trash", i, "danger") : ""}</div>
+ <div class="tone-stock"><h3>Tailles et stocks</h3>
+ <p>Champ vide pour une taille non proposée. Saisissez 0 pour afficher une rupture.</p>
+ <div class="sizes" id="toneSizes">${[...new Set([...usual, ...Object.keys(c.stock)])].map((k) => sizeControl(k, c.stock[k])).join("")}</div>
+ <div class="row new-size"><input id="sizeName" maxlength="32" aria-label="Autre taille" placeholder="Autre taille">${btn("addSize", "Ajouter la taille", "plus")}</div></div>`;
+  const change = () => {
+    c.name = $("#toneName").value;
+    c.hex = $("#toneHex").value;
+    drawTabs();
+  };
+  $("#toneName").oninput = change;
+  $("#toneHex").oninput = change;
+  $("#toneHex").onchange = change;
+  $("#sizeName").onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addSize();
+    }
+  };
+  gallery();
+}
+function addSize() {
+  const k = $("#sizeName").value.trim();
+  if (!k || ["constructor", "prototype", "__proto__"].includes(k)) return $("#sizeName").focus();
+  const input = $$("#toneSizes [data-size]").find((x) => x.dataset.size.toLowerCase() === k.toLowerCase());
+  if (input) return input.focus();
+  $("#toneSizes").insertAdjacentHTML("beforeend", sizeControl(k, 0));
+  $("#sizeName").value = "";
+  dirty = true;
+  $("#toneSizes label:last-child input").focus();
+}
+function stockInputs(root) {
+  const q = [...root.querySelectorAll("input[data-size]")];
+  if (q.some((x) => !x.checkValidity())) throw Error("Saisissez des quantités entières positives ou nulles.");
+  return Object.fromEntries(q.filter((x) => x.value !== "").map((x) => [x.dataset.size, Number(x.value)]));
+}
+function rememberTone() {
+  const c = tones[toneIndex];
+  c.name = $("#toneName").value.trim();
+  c.hex = $("#toneHex").value;
+  c.stock = stockInputs($("#toneSizes"));
+}
+async function toneAction(op, i) {
+  const err = $(".foot .error");
+  err.textContent = "";
+  try {
+    if (op === "addSize") {
+      addSize();
+      return;
+    }
+    rememberTone();
+    if (op === "tone") {
+      drawTone(i);
+      return;
+    }
+    if (op === "removeTone") {
+      if (tones.length === 1) return;
+      if (
+        !(await ask(
+          "Retirer cette couleur ?",
+          (tones[i].name || "Cette couleur") + " et ses tailles disparaîtront de la fiche après enregistrement.",
+          "Retirer",
+          true,
+        ))
+      )
+        return;
+      const [removed] = tones.splice(i, 1);
+      if (removed.main) tones[0].main = true;
+      drawTone(Math.max(0, i - 1));
+    } else if (op === "mainTone") {
+      tones.forEach((v, j) => (v.main = j === toneIndex));
+      drawTone(toneIndex);
+    } else if (op === "addTone") {
+      tones.push(newTone());
+      drawTone(tones.length - 1);
+      $("#toneName").focus();
+    }
+    dirty = true;
+  } catch (e) {
+    err.textContent = e.message;
+  }
+}
+function openStock(p) {
+  const html = p.colors
+    .map(
+      (
+        c,
+      ) => `<div class="wide variant-qty" data-qty-id="${c.id}"><div class="between"><b class="row">${chip(c.hex)}${esc(c.name)}</b><small data-total aria-live="polite">${toneTotal(c)} en stock</small></div>
+ <div class="sizes">${
+   Object.entries(c.stock)
+     .map(([k, v]) => sizeControl(k, v, true))
+     .join("") || "<small>Aucune taille proposée. Ajoutez-la dans la fiche produit.</small>"
+ }</div></div>`,
+    )
+    .join("");
+  openEditor("stock", "Stocks · " + p.name, html, p.id, true);
+  for (const row of $$("[data-qty-id]")) {
+    row.oninput = () => {
+      const fields = [...row.querySelectorAll("[data-size]")];
+      row.querySelector("[data-total]").textContent = fields.some((input) => !input.validity.valid)
+        ? "Quantité à vérifier"
+        : fields.reduce((n, input) => n + Number(input.value), 0) + " en stock";
+    };
+  }
 }
 function openProduct(p = {}, copy = false) {
   if (!state.categories.length) throw Error("Créez une catégorie dans Collections.");
-  files = (p.images || []).map((path) => ({ path }));
+  tones = p.colors ? p.colors.map((c) => toneFrom(c, copy)) : [newTone(true)];
   openEditor(
     "product",
     copy ? "Dupliquer le produit" : p.id ? "Modifier le produit" : "Ajouter un produit",
@@ -516,19 +657,21 @@ function openProduct(p = {}, copy = false) {
       `<label>Catégorie<select name="categoryId" required>${state.categories.map((c) => opt(c.id, c.name, p.categoryId)).join("")}</select></label>` +
       field("price", "Prix TTC (€)", p.price, "number", "required min=0.01 step=0.01 max=9999999") +
       field("sale", "Prix promotionnel (€), facultatif", p.sale, "number", "min=0 step=0.01") +
-      field("color", "Couleur", p.color, "text", "required maxlength=100") +
-      field("material", "Matière", p.material) +
       area("description", "Description", p.description) +
+      `<div class="wide color-head between"><h3>Couleurs de l’article</h3>${btn("addTone", "Ajouter une couleur", "plus")}</div>
+ ${copy ? '<p class="wide">La copie commence en brouillon avec toutes ses quantités à zéro.</p>' : ""}
+ <div id="toneTabs" class="wide"></div>
+ <div id="toneFields" class="wide"></div>
+ <h3 class="wide">Photos de cette couleur</h3>
+ <div id="gallery" class="gallery wide"></div><label id="drop" class="drop wide">${icon("upload")}Glissez vos photos ici ou sélectionnez-les <small>JPG, PNG ou WEBP · 5 Mo par image</small><input type="file" id="photos" accept="image/jpeg,image/png,image/webp" multiple></label>
+ <div class="wide">${field("material", "Matière", p.material)}</div>` +
       area("care", "Entretien", p.care) +
-      `<h3 class="wide">Photos</h3><div id="gallery" class="gallery wide"></div><label id="drop" class="drop wide">${icon("upload")}Glissez vos photos ici ou sélectionnez-les <small>JPG, PNG ou WEBP · 5 Mo par image</small><input type="file" id="photos" accept="image/jpeg,image/png,image/webp" multiple></label>
- <h3 class="wide">Tailles et stocks</h3>${copy ? '<p class="wide">La copie commence en brouillon avec un stock nul.</p>' : ""}` +
-      sizes(copy ? {} : p) +
       check("fresh", "Marquer comme nouveauté", p.fresh) +
       check("active", "Publier dans la boutique", !copy && p.active),
     copy ? null : p.id,
     true,
   );
-  gallery();
+  drawTone(0);
   $("#photos").onchange = (e) => {
     attach(e.target.files);
     e.target.value = "";
@@ -545,6 +688,108 @@ function openProduct(p = {}, copy = false) {
     attach(e.dataTransfer.files);
   };
 }
+async function prepareColors(send) {
+  rememberTone();
+  const distinct = new Set();
+  for (const [i, t] of tones.entries()) {
+    const key = t.name.trim().toLocaleLowerCase("fr");
+    if (!key || distinct.has(key)) {
+      drawTone(i);
+      $("#toneName").focus();
+      throw Error(!key ? "Donnez un nom à chaque couleur." : "Deux couleurs portent le même nom.");
+    }
+    distinct.add(key);
+  }
+  const result = [];
+  for (const c of tones) {
+    const images = [];
+    for (const [index, f] of c.files.entries()) {
+      if (!f.path) send.textContent = `${c.name} · ${index + 1} / ${c.files.length}`;
+      images.push(await upload(f));
+    }
+    result.push({ id: c.id, name: c.name.trim(), hex: c.hex, main: c.main, stock: c.stock, images });
+  }
+  send.textContent = "Enregistrement…";
+  return result;
+}
+function preview() {
+  try {
+    rememberTone();
+  } catch (e) {
+    $(".foot .error").textContent = e.message;
+    return;
+  }
+  const f = new FormData($("#editForm")),
+    p = $("#preview");
+  p.innerHTML = `<div class="head"><h2>Aperçu de la fiche</h2>${mini("back", "Fermer", "close")}</div><div class="body stack">
+ <h1>${esc(f.get("name") || "Nom du produit")}</h1>
+ <h2>${money(Number(f.get("sale") || f.get("price")))}</h2>
+ ${tones
+   .map(
+     (c) => `<section class="stack"><b class="row">${chip(c.hex)}${esc(c.name)} ${c.main ? "· Principale" : ""}</b>
+ <div class="gallery">${c.files.map((f) => photo(f)).join("") || img("", "sample")}</div>
+ <div class="row" style="flex-wrap:wrap">${
+   Object.entries(c.stock)
+     .map(([k, n]) => badge(k + (n ? " · " + n : " · Rupture"), n ? "good" : "bad"))
+     .join("") || "Aucune taille"
+ }</div></section>`,
+   )
+   .join("")}
+ <p>${esc(f.get("description"))}</p><p>${esc(f.get("material"))} · ${esc(f.get("care"))}</p></div>`;
+  p.showModal();
+}
+let coverEntry;
+function collectionEditor(c, id, named) {
+  coverEntry = c.cover ? { path: c.cover } : null;
+  openEditor(
+    "collection",
+    id ? "Modifier la collection" : "Nouvelle collection",
+    named(c) +
+      area("description", "Description de la collection", c.description) +
+      `<label class="wide">Accès direct dans la navigation
+ <select name="signature">${opt("", "Menu complet uniquement", c.signature)}
+ ${[
+   ["games", "Collection principale · fond noir"],
+   ["basics", "Collection principale · fond clair"],
+ ]
+   .map(([key, title]) => {
+     const assigned = state.collections.find((x) => x.signature === key && x.id !== c.id);
+     return assigned ? `<option disabled>${title} (${esc(assigned.name)})</option>` : opt(key, title, c.signature);
+   })
+   .join(
+     "",
+   )}</select><small>Pour libérer un emplacement occupé, choisissez « Menu complet uniquement » sur l’autre collection.</small></label>` +
+      `<div class="wide cover-block"><div id="coverPreview"></div><div class="stack">
+ ${field("coverFile", "Image de présentation", "", "file", 'accept="image/jpeg,image/png,image/webp"')}
+ <small>Sans image, la première photo d’un article publié est utilisée, puis le logo RONDEAU.</small>
+ ${btn("clearCover", "Retirer l’image", "trash", "", "danger")}</div></div>` +
+      check("published", "Publier la collection", c.published) +
+      check("featured", "Mettre à la une", c.featured) +
+      `<div class="wide stack"><h3>Articles associés</h3><div class="picklist">${items.map((i) => `<label class="check"><input type="checkbox" name="items" value="${i.id}" ${c.items?.includes(i.id) ? "checked" : ""}>${img(i.images[0])}${esc(i.name)} · ${esc(i.colors.map((x) => x.name).join(" / "))} ${i.active ? "" : "(brouillon)"}</label>`).join("") || "Aucun produit"}</div></div>`,
+    id || null,
+  );
+  showCover();
+  $("#editForm [name=coverFile]").onchange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      validateFile(file);
+      coverEntry = { file, url: localUrl(file) };
+      showCover();
+      $(".foot .error").textContent = "";
+    } catch (err) {
+      e.target.value = "";
+      $(".foot .error").textContent = err.message;
+    }
+  };
+}
+function showCover() {
+  $("#coverPreview").innerHTML = coverEntry
+    ? photo(coverEntry, "sample")
+    : '<img class="sample" src="images/wordmark.webp" alt="Logo par défaut">';
+  $("#editForm [data-op=clearCover]").hidden = !coverEntry;
+}
+
 function validateFile(f) {
   if (!["image/jpeg", "image/webp", "image/png"].includes(f.type) || !f.size || f.size > 5242880)
     throw Error("Utilisez des photos JPG, PNG ou WEBP de 5 Mo maximum.");
@@ -573,6 +818,7 @@ function photo(f, cls = "") {
   return f.url ? `<img class="${cls}" src="${esc(f.url)}" alt="">` : img(f.path, cls);
 }
 function gallery() {
+  $("#gallery").hidden = !files.length;
   $("#gallery").innerHTML = files
     .map(
       (f, i) => `<figure>${photo(f)}${i === 0 ? "<small>Principale</small>" : ""}<div class="row">
@@ -593,30 +839,7 @@ async function upload(entry) {
   entry.path = path;
   return path;
 }
-function stocks() {
-  return Object.fromEntries(
-    $$("[data-size]")
-      .filter(
-        (x) =>
-          Number(x.value) > 0 ||
-          Object.hasOwn(state.products.find((p) => p.id === editing.id)?.stock || {}, x.dataset.size),
-      )
-      .map((x) => [x.dataset.size, Number(x.value)]),
-  );
-}
-function preview() {
-  const f = new FormData($("#editForm")),
-    p = $("#preview");
-  p.innerHTML = `<div class="head"><h2>Aperçu de la fiche</h2>${mini("back", "Fermer", "close")}</div><div class="body stack">${files.length ? photo(files[0]) : img("", "sample")}<h1>${esc(f.get("name") || "Nom du produit")}</h1>
- <h2>${money(Number(f.get("sale") || f.get("price")))}</h2><p>${esc(f.get("color"))}</p>
- <div class="row" style="flex-wrap:wrap">${
-   Object.entries(stocks())
-     .filter(([, n]) => n > 0)
-     .map(([k]) => badge(k))
-     .join("") || "Rupture de stock"
- }</div><p>${esc(f.get("description"))}</p><p>${esc(f.get("material"))} · ${esc(f.get("care"))}</p></div>`;
-  p.showModal();
-}
+
 function localTime(v) {
   if (!v) return "";
   const d = new Date(v);
@@ -636,14 +859,7 @@ function otherEditor(op, id) {
     case "category":
       return ed(op, "Catégorie", named(cat));
     case "collection":
-      return ed(
-        op,
-        "Collection",
-        named(c) +
-          check("published", "Publier la collection", c.published) +
-          check("featured", "Mettre à la une", c.featured) +
-          `<div class="wide stack"><h3>Articles associés</h3><div class="picklist">${items.map((i) => `<label class="check"><input type="checkbox" name="items" value="${i.id}" ${c.items?.includes(i.id) ? "checked" : ""}>${img(i.images[0])}${esc(i.name)} · ${esc(i.color)}</label>`).join("") || "Aucun produit"}</div></div>`,
-      );
+      return collectionEditor(c, id, named);
     case "promo":
       return ed(
         op,
@@ -684,7 +900,8 @@ function otherEditor(op, id) {
             .map((x) => opt(x.id, x.name, s.target))
             .join("")}</select></label>` +
           check("showNew", "Afficher les nouveautés", s.showNew !== false) +
-          check("showCats", "Afficher les catégories", s.showCats !== false),
+          check("showCats", "Afficher les catégories", s.showCats !== false) +
+          check("watermark", "Afficher le logo en arrière-plan", s.watermark !== false),
       );
     case "images":
       ed(
@@ -763,7 +980,8 @@ async function submit(e) {
     { op, id, rev } = editing;
   const data = Object.fromEntries(fd);
   if (id) data.id = id;
-  for (const x of form.querySelectorAll("input[type=checkbox]")) if (x.name !== "items") data[x.name] = x.checked;
+  for (const x of form.querySelectorAll("input[type=checkbox]"))
+    if (x.name && x.name !== "items") data[x.name] = x.checked;
   const send = form.querySelector("button[type=submit]");
   const err = $(".foot .error");
   err.textContent = "";
@@ -779,16 +997,16 @@ async function submit(e) {
       return;
     form.inert = true;
     send.textContent = "Enregistrement…";
-    if (op === "product" || op === "stock") data.stock = stocks();
+    if (op === "stock")
+      data.colors = $$("[data-qty-id]").map((row) => ({ id: row.dataset.qtyId, stock: stockInputs(row) }));
     if (op === "product") {
       if (data.sale !== "" && Number(data.sale) >= Number(data.price))
         throw Error("Le prix promotionnel doit être inférieur au prix normal.");
-      data.images = [];
-      for (const [index, f] of files.entries()) {
-        if (!f.path) send.textContent = "Photo " + (index + 1) + " / " + files.length;
-        data.images.push(await upload(f));
-      }
-      send.textContent = "Enregistrement…";
+      data.colors = await prepareColors(send);
+    }
+    if (op === "collection") {
+      delete data.coverFile;
+      data.cover = coverEntry ? await upload(coverEntry) : null;
     }
     if (op === "collection")
       data.items = [
@@ -820,6 +1038,8 @@ async function submit(e) {
   }
 }
 modal.onclose = () => {
+  tones = [];
+  coverEntry = null;
   files = [];
   objectURLs.forEach((u) => URL.revokeObjectURL(u));
   objectURLs = [];
@@ -866,7 +1086,19 @@ document.addEventListener("click", async (e) => {
       case "copy":
         return openProduct(p, op === "copy");
       case "stock":
-        return openEditor("stock", "Stocks · " + p.name, sizes(p), id);
+        return openStock(p);
+      case "tone":
+      case "addTone":
+      case "removeTone":
+      case "mainTone":
+      case "addSize":
+        return await toneAction(op, i);
+      case "clearCover":
+        coverEntry = null;
+        dirty = true;
+        $("#editForm [name=coverFile]").value = "";
+        showCover();
+        return;
       case "cancel":
         return await cancel();
       case "preview":

@@ -843,7 +843,8 @@ function gallery() {
       (f, i) => `<figure>${photo(f)}${i === 0 ? "<small>Principale</small>" : ""}<div class="row">
  ${i ? mini("first", "Choisir comme principale", "star", i) + mini("left", "Déplacer à gauche", "left", i) : ""}
  ${i < files.length - 1 ? mini("right", "Déplacer à droite", "right", i) : ""}
- ${mini("replace", "Remplacer", "edit", i)}${mini("remove", "Retirer la photo", "trash", i, "danger")}</div></figure>`,
+ <button type="button" data-crop="${i}" title="Recadrer la photo">Recadrer</button>
+${mini("replace", "Remplacer", "edit", i)}${mini("remove", "Retirer la photo", "trash", i, "danger")}</div></figure>`,
     )
     .join("");
 }
@@ -1217,3 +1218,201 @@ $("#hamburger").innerHTML = icon("menu");
 $("#reload").innerHTML = icon("reload");
 $("#visit").innerHTML += icon("visit");
 verifierAdmin();
+
+
+// RONDEAU V1.4 - Recadrage des photos
+document.addEventListener("click", async (e) => {
+  const button = e.target.closest("#gallery [data-crop]");
+  if (!button) return;
+
+  e.preventDefault();
+  const index = Number(button.dataset.crop);
+  button.disabled = true;
+
+  try {
+    await openCropEditor(index);
+  } catch (error) {
+    alert("Recadrage impossible : " + error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function openCropEditor(index) {
+  const targetFiles = files;
+  const entry = targetFiles[index];
+  if (!entry) return;
+
+  let source = entry.file;
+
+  if (!source) {
+    const { data, error } = await db.storage
+      .from("products")
+      .download(entry.path);
+
+    if (error) throw error;
+    source = data;
+  }
+
+  const url = URL.createObjectURL(source);
+  const image = new Image();
+
+  try {
+    image.src = url;
+    await image.decode();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+
+  const dialog = document.createElement("dialog");
+  dialog.id = "cropDialog";
+
+  dialog.innerHTML = `
+    <h2>Recadrer la photo</h2>
+    <p>Déplacez la photo et ajustez le zoom.</p>
+
+    <div class="crop-stage">
+      <canvas width="900" height="1200"></canvas>
+    </div>
+
+    <div class="crop-controls">
+      <label>Zoom
+        <input type="range" min="1" max="4"
+          step="0.01" value="1">
+      </label>
+
+      <div class="crop-buttons">
+        <button type="button" data-reset>
+          Réinitialiser
+        </button>
+        <button type="button" data-cancel>
+          Annuler
+        </button>
+        <button type="button" class="primary" data-save>
+          Valider
+        </button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(dialog);
+
+  const canvas = dialog.querySelector("canvas");
+  const ctx = canvas.getContext("2d");
+  const zoom = dialog.querySelector("input");
+  const base = Math.max(
+    900 / image.naturalWidth,
+    1200 / image.naturalHeight
+  );
+
+  let x = 0;
+  let y = 0;
+  let drag = null;
+
+  function draw() {
+    const scale = base * Number(zoom.value);
+    const w = image.naturalWidth * scale;
+    const h = image.naturalHeight * scale;
+
+    const maxX = Math.max(0, (w - 900) / 2);
+    const maxY = Math.max(0, (h - 1200) / 2);
+
+    x = Math.max(-maxX, Math.min(maxX, x));
+    y = Math.max(-maxY, Math.min(maxY, y));
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 900, 1200);
+
+    ctx.drawImage(
+      image,
+      (900 - w) / 2 + x,
+      (1200 - h) / 2 + y,
+      w,
+      h
+    );
+  }
+
+  zoom.oninput = draw;
+
+  canvas.onpointerdown = (e) => {
+    drag = {
+      x: e.clientX,
+      y: e.clientY
+    };
+
+    canvas.setPointerCapture(e.pointerId);
+  };
+
+  canvas.onpointermove = (e) => {
+    if (!drag) return;
+
+    const rect = canvas.getBoundingClientRect();
+
+    x += (e.clientX - drag.x) * 900 / rect.width;
+    y += (e.clientY - drag.y) * 1200 / rect.height;
+
+    drag = {
+      x: e.clientX,
+      y: e.clientY
+    };
+
+    draw();
+  };
+
+  canvas.onpointerup =
+  canvas.onpointercancel =
+  canvas.onlostpointercapture = () => {
+    drag = null;
+  };
+
+  dialog.querySelector("[data-reset]").onclick = () => {
+    zoom.value = 1;
+    x = 0;
+    y = 0;
+    draw();
+  };
+
+  dialog.querySelector("[data-cancel]").onclick = () => {
+    dialog.close();
+  };
+
+  dialog.querySelector("[data-save]").onclick = () => {
+    const save = dialog.querySelector("[data-save]");
+    save.disabled = true;
+
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        save.disabled = false;
+        alert("Impossible de créer la photo.");
+        return;
+      }
+
+      const file = new File(
+        [blob],
+        "photo-recadree.jpg",
+        { type: "image/jpeg" }
+      );
+
+      try {
+        validateFile(file);
+
+        targetFiles[index] = {
+          file,
+          url: localUrl(file)
+        };
+
+        dirty = true;
+        gallery();
+        dialog.close();
+      } catch (error) {
+        save.disabled = false;
+        alert(error.message);
+      }
+    }, "image/jpeg", 0.94);
+  };
+
+  dialog.onclose = () => dialog.remove();
+
+  dialog.showModal();
+  draw();
+}

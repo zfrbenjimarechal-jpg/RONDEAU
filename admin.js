@@ -1311,7 +1311,20 @@ async function submit(e) {
           else delete data[k];
         }
     if (op === "settings") data.threshold ??= state.threshold;
+    const creation = op === "product" && !id ? Atelier.publication(editing) : null,
+      avant = new Set(state.products.map((p) => p.id));
     await write(op, data, rev);
+    if (creation) {
+      const neufs = state.products.filter((p) => !avant.has(p.id)),
+        fiche = neufs.length === 1 ? neufs[0] : neufs.find((p) => p.name === data.name.trim());
+      try {
+        if (!fiche) throw Error("fiche introuvable");
+        await Atelier.archiver(creation, fiche);
+        toast("Produit enregistré. Son projet Atelier est sauvegardé avec tous ses calques.");
+      } catch (e) {
+        toast("Produit enregistré, mais pas son projet Atelier (" + e.message + "). Cliquez sur Enregistrer dans l’Atelier.", true);
+      }
+    }
   } catch (error) {
     err.textContent = error.message;
   } finally {

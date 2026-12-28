@@ -134,6 +134,7 @@ const SceneAdmin = (() => {
       home = q("#rn-home");
     let chosen = initial,
       art = {},
+      projet = null,
       secours = null;
     const mark = () => {
       unsaved = true;
@@ -182,6 +183,7 @@ const SceneAdmin = (() => {
     async function load(p) {
       const token = ++seq;
       chosen = p;
+      projet = null;
       Immersion.stop();
       save.disabled = true;
       q("#rn-preview").replaceChildren();
@@ -238,6 +240,7 @@ const SceneAdmin = (() => {
       q("#rn-apply").onclick = () => {
         if (!live() || !q("#rn-print") || pending?.uid !== owner) return;
         const v = pending.info;
+        projet = v.doc;
         art = { front: v.front, back: v.back, studio: v.studio };
         secours = v.secours || null;
         q("[name=enable]").checked = true;
@@ -386,6 +389,8 @@ const SceneAdmin = (() => {
         unsaved = false;
         q("#rn-state").textContent = "Réglages enregistrés.";
         toast("Vitrine 3D enregistrée.");
+        if (projet)
+          await Atelier.archiver(projet, chosen).catch((e) => toast("Vitrine enregistrée, mais pas le projet Atelier : " + e.message, true));
       } catch (err) {
         if (live()) toast(err.message, true);
       } finally {

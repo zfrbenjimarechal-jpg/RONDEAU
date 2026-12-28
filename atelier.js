@@ -31,7 +31,7 @@ const Atelier = (() => {
   let d = blank(), ref = {}, side = "front", index = -1, changed = false, stack = [], future = [], epoch = 0;
   let mode3d = false, plein = false, grille = true, fondTransparent = false, taille = "2400", vue = "vue";
   let run, task, studio, renderNumber = 0, refresh3d = 0, dernier, poseVoulue, envoye = {}, geste = null, survole = null, saisie = null;
-  let bitmaps = new Map(), traites = new Map(), attendu = null;
+  let bitmaps = new Map(), traites = new Map(), attendu = null, fichePrete = null;
   // Sans décodage d'image ou sans moteur, la maquette dessinée d'origine prend le relais.
   let classique = typeof Image.prototype.decode !== "function";
   const root = () => $("#atelier"), calques = (f = side) => d[f] || [], active = () => calques()[index];
@@ -489,6 +489,12 @@ const Atelier = (() => {
   async function reprendreArticle(id, ton, neuf = false, origine = false) {
     const p = items.find((x) => x.id === id), owner = user.id, debut = epoch;
     if (!p) throw Error("Choisissez un vêtement de la boutique.");
+    // la création jamais enregistrée de cet appareil garde tous ses calques : elle passe avant tout
+    const local = !neuf && !changed && !ref.id ? await brouillon("get").catch(() => null) : null;
+    if (local && !local.ref?.id && valide(local.d) && (local.d.name || "").trim().toLowerCase() === p.name.trim().toLowerCase() && root() && epoch === debut) {
+      reset({ ...local.d, produit: { id, ton: (coloris(p).find((c) => c.main) || coloris(p)[0]).id } }); mark(); mount();
+      return toast("Création de cet appareil retrouvée avec tous ses calques. Enregistrez-la pour la garder.");
+    }
     if ((changed || (!ref.id && (await brouillon("get").catch(() => null)))) && !(await ask("Remplacer la création en cours ?", "Elle n’est pas enregistrée et sera remplacée par « " + p.name + " ».", "Remplacer"))) return;
     const libre = () => root() && user?.id === owner && epoch === debut;
     const etat = $("#studioState"); if (etat) etat.textContent = "Lecture du vêtement…";
@@ -543,6 +549,20 @@ const Atelier = (() => {
       const { simplifie } = await SceneAdmin.transmettre({ enabled: true, preset: "plain", mode: suit ? "cloth" : "fixed", color: d.color, custom: true, ...art, pid: p.id, hero: regles.hero || null, motion: regles.motion, brush: regles.brush }, secours, regles.rev);
       toast("« " + p.name + " » est à jour en 3D" + (simplifie ? ", en version simplifiée." : "."));
     } finally { busy = false; if (root()) root().inert = false; }
+  }
+  const publication = (fenetre) => (fichePrete?.fenetre === fenetre ? fichePrete.doc : null);
+  /** Garde le projet complet d'une création publiée, rattaché à sa fiche. Un seul projet par produit. */
+  async function archiver(doc, p) {
+    if (!doc || !p) return;
+    const autre = doc.produit && doc.produit.id !== p.id, ici = doc === d, cle = ici && !autre ? ref : {};
+    const data = { ...copie(doc), name: (doc.name || p.name).trim().slice(0, 100), produit: { id: p.id, ton: (coloris(p).find((c) => c.main) || coloris(p)[0]).id } };
+    if (JSON.stringify(data).length > 3900000) throw Error("projet trop lourd");
+    const ecrire = (k) => rpc("r2_manage", { op: "saveDesign", payload: { ...k, name: data.name, data } });
+    const connu = state.designs.find((x) => x.id === p.id);
+    const r = cle.id ? await ecrire(cle) : connu ? await ecrire({ id: connu.id, version: connu.version }) : await ecrire({ id: p.id }).catch(() => ecrire({}));
+    state.designs = [r, ...state.designs.filter((x) => x.id !== r.id)];
+    if (doc === d) { d.name = data.name; d.produit = data.produit; ref = { id: r.id, version: r.version }; changed = false; clearTimeout(minuterie); brouillon("delete").catch(() => {}); if (root()) mount(); }
+    return r;
   }
   /** Ouvre une fiche depuis une autre page de l'administration. */
   function ouvrirArticle(id) {
@@ -827,10 +847,12 @@ const Atelier = (() => {
   async function toShop(aller = true) {
     const doc = d, owner = user.id;
     if (!Object.keys(FACES).some((f) => calques(f).some((a) => !a.cache)) && !(await ask("Transférer un vêtement uni ?", "Aucun visuel n’est posé sur cette création.", "Continuer"))) return;
+    if (aller && !(await enregistrer())) return;
     await charger();
     const m = await motifs();
     if (!root() || d !== doc || user?.id !== owner) return;
-    SceneAdmin.preparer({ name: d.name || d.model, color: d.color, ...m }, owner);
+    SceneAdmin.preparer({ name: d.name || d.model, color: d.color, ...m, doc }, owner);
+    if (d.produit) SceneAdmin.renommer(d.produit.id);
     if (aller) location.hash = "scene";
   }
   async function produit() {
@@ -847,6 +869,7 @@ const Atelier = (() => {
     // En démo, la fiche est créée dans cet onglet seulement.
     if (typeof ficheEssai === "function") return ficheEssai({ ...info, hex: d.color, colorName: d.colorName || d.color, material: TISSUS[matiere()] }, list);
     openProduct(info);
+    fichePrete = { fenetre: editing, doc };
     tones[0].hex = d.color; tones[0].name = d.colorName || d.color; drawTone(0); attach(list);
   }
   async function fiche() {
@@ -1051,5 +1074,5 @@ const Atelier = (() => {
     if (k === "up" || k === "down") { arr.splice(index, 1); index = borne(index + (k === "up" ? 1 : -1), 0, arr.length); arr.splice(index, 0, a); }
     layers(); draw();
   }
-  return { shell, mount, ouvrirArticle, reset, pause, moderniser, dirty: () => changed };
+  return { shell, mount, ouvrirArticle, publication, archiver, reset, pause, moderniser, dirty: () => changed };
 })();

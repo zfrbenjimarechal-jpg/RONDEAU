@@ -74,7 +74,8 @@ const adminV2 = (() => {
     livraison: "Livraison",
     drops: "Drops",
   };
-  const busyBox = () => '<div id="r2desk" class="stack" role="region"><p role="status">Chargement…</p></div>';
+  const busyBox = () =>
+    '<div id="r2desk" class="stack" role="region"><p role="status" class="lecteur">Chargement…</p><div class="attente"><i></i><i></i><i></i></div></div>';
   const commands = (op, payload = {}) => rpc("r2_manage", { op, payload });
   let range = 30,
     term = "",
@@ -82,78 +83,120 @@ const adminV2 = (() => {
   function matching(data) {
     return data.filter((x) => JSON.stringify(x).toLowerCase().includes(term.toLowerCase()));
   }
+  const jour = (t) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris" }).format(t);
+  const net = (arr) => arr.reduce((s, o) => s + o.total_cents - o.refunded, 0);
+  const pluriel = (n, mot) => n + " " + mot + (n > 1 ? "s" : "");
+  const ton = { paid: "warn", preparing: "warn", shipped: "neutre", delivered: "good", failed: "bad", refunded: "bad", partial: "bad" };
+  const etatCommande = (o) => badge(Commerce.label(o.status), ton[o.status] || "");
+  let statut = "";
   function listOrders(data) {
-    const customers = new Map(data.customers.map((c) => [c.id, c.email]));
+    const customers = new Map(data.customers.map((c) => [c.id, c.email])),
+      toutes = matching(data.orders.map((o) => ({ ...o, email: customers.get(o.customer) }))),
+      groupes = [...new Set(toutes.map((o) => o.status))];
+    if (statut && !groupes.includes(statut)) statut = "";
+    const liste = toutes.filter((o) => !statut || o.status === statut);
     return (
-      matching(data.orders.map((o) => ({ ...o, email: customers.get(o.customer) })))
-        .map((o) => {
-          const next = { paid: "preparing", preparing: "shipped", shipped: "delivered" }[o.status];
-          return `<details class="box pad"><summary>${esc(o.reference)} · ${date(o.created_at)} · ${esc(Commerce.label(o.status))} · ${money(o.total_cents / 100)}</summary><p>${esc(o.email)}</p>${Commerce.order(o, esc, money)}
- ${next ? `<form class="stack" data-send="status"><input type="hidden" name="id" value="${o.id}"><input type="hidden" name="status" value="${next}">${next === "shipped" ? field("carrier", "Transporteur", "", "text", "required") + field("tracking", "Suivi", "", "text", "required") : ""}<button class="primary">Passer à l’état « ${Commerce.label(next)} »</button></form>` : ""}
- ${o.paid_at && o.total_cents > o.refunded ? `<details><summary>Préparer un remboursement test</summary><p>Dans Stripe en mode test, ouvrez le paiement associé à la commande ${esc(o.reference)}. Vérifiez le montant et la référence interne avant de rembourser. Aucun débit ou remboursement depuis ce bouton.</p><p>Référence interne · ${esc(o.id)}<br>Reste remboursable · ${money((o.total_cents - o.refunded) / 100)}</p><p>Après confirmation par Stripe, contrôlez le remboursement dans le suivi. En cas de retour physique, réintégrez le stock uniquement après contrôle.</p></details>` : ""}
- <small>Les paiements, expirations et remboursements sont confirmés côté serveur.</small></details>`;
-        })
-        .join("") || empty("Aucune commande")
+      (toutes.length
+        ? `<div class="onglets" role="group" aria-label="Filtrer par état">${[["", "Toutes", toutes.length], ...groupes.map((s) => [s, Commerce.label(s), toutes.filter((o) => o.status === s).length])].map(([k, t, n]) => `<button type="button" data-statut="${k}" aria-pressed="${k === statut}">${t}${compte(n)}</button>`).join("")}</div>`
+        : "") +
+      (liste.map(commande).join("") ||
+        `<div class="box">${empty("Aucune commande", term ? "Aucun résultat pour cette recherche." : "Les commandes apparaîtront ici.", "commandes")}</div>`)
     );
+  }
+  function commande(o) {
+    const next = { paid: "preparing", preparing: "shipped", shipped: "delivered" }[o.status],
+      q = o.snapshot,
+      pieces = q.lines.reduce((n, l) => n + l.qty, 0);
+    return `<details class="box dossier"><summary><i class="pastille">${icon("commandes")}</i><span class="cell"><b>${esc(o.reference)}</b><small>${date(o.created_at)}</small></span><span class="cell qui"><span class="truncate">${esc(o.email)}</span><small>${pluriel(pieces, "article")}</small></span>${etatCommande(o)}<strong>${money(o.total_cents / 100)}</strong>${icon("right")}</summary>
+ <div class="contenu"><section><h3>Articles</h3>${q.lines.map((l) => `<div class="between ligne"><span><b>${esc(l.name)}</b><small>${esc(l.color)} · ${esc(l.size)} × ${l.qty}</small></span><b>${money((l.unit * l.qty) / 100)}</b></div>`).join("")}
+ ${q.saving ? `<div class="between ligne"><span>Remise</span><span>− ${money(q.saving / 100)}</span></div>` : ""}<div class="between ligne"><span>${esc(q.zone)}<small>${esc(q.eta)}</small></span><span>${money(q.fee / 100)}</span></div><div class="between ligne total"><span>Total</span><strong>${money(o.total_cents / 100)}</strong></div>${o.refunded ? `<div class="between ligne"><span>Remboursé</span><span>− ${money(o.refunded / 100)}</span></div>` : ""}</section>
+ <section><h3>Livraison</h3><p>${esc(o.email)}</p><p>${esc(Commerce.address(o.address))}</p>${o.tracking ? `<p>Suivi · ${esc(o.carrier)} <b>${esc(o.tracking)}</b></p>` : ""}<h3>Suivi</h3><ol class="etapes">${o.history.map((h) => `<li><b>${esc(Commerce.label(h.status))}</b><time>${date(h.at)}</time></li>`).join("")}</ol></section></div>
+ ${next ? `<form class="suite" data-send="status"><input type="hidden" name="id" value="${o.id}"><input type="hidden" name="status" value="${next}">${next === "shipped" ? field("carrier", "Transporteur", "", "text", "required") + field("tracking", "Suivi", "", "text", "required") : ""}<button class="primary">Passer à l’état « ${Commerce.label(next)} »</button></form>` : ""}
+ ${o.paid_at && o.total_cents > o.refunded ? `<details class="aide"><summary>Préparer un remboursement test</summary><p>Dans Stripe en mode test, ouvrez le paiement associé à la commande ${esc(o.reference)}. Vérifiez le montant et la référence interne avant de rembourser. Aucun débit ou remboursement depuis ce bouton.</p><p>Référence interne · ${esc(o.id)}<br>Reste remboursable · ${money((o.total_cents - o.refunded) / 100)}</p><p>Après confirmation par Stripe, contrôlez le remboursement dans le suivi. En cas de retour physique, réintégrez le stock uniquement après contrôle.</p></details>` : ""}
+ <small class="note">Les paiements, expirations et remboursements sont confirmés côté serveur.</small></details>`;
   }
   function clients(data) {
     return (
       matching(data.customers)
-        .map(
-          (
-            c,
-          ) => `<details class="box pad"><summary>${esc(c.full_name || c.email)} ${c.erase_at ? badge(c.reviewed_at ? "Demande prise en charge" : "Suppression demandée", "warn") : ""}</summary>
- <p>${esc(c.email)} · Contact commercial ${c.marketing ? "autorisé" : "non autorisé"}</p><p>${
-   data.orders
-     .filter((x) => x.customer === c.id)
-     .map((x) => esc(x.reference))
-     .join(", ") || "Aucune commande"
- }</p>
- ${c.erase_at && !c.reviewed_at ? `<form data-send="review"><input name="id" type="hidden" value="${c.id}"><button>Marquer la demande comme prise en charge</button></form>` : ""}</details>`,
-        )
-        .join("") || empty("Aucun client")
+        .map((c) => {
+          const siennes = data.orders.filter((x) => x.customer === c.id),
+            payees = siennes.filter((x) => x.paid_at),
+            nom = c.full_name || c.email;
+          return `<details class="box dossier"><summary><span class="avatar">${esc(nom.slice(0, 2).toUpperCase())}</span><span class="cell"><b class="truncate">${esc(nom)}</b><small class="truncate">${esc(c.email)}</small></span><span class="cell qui"><span>${pluriel(siennes.length, "commande")}</span><small>Contact commercial ${c.marketing ? "autorisé" : "non autorisé"}</small></span>${c.erase_at ? badge(c.reviewed_at ? "Demande prise en charge" : "Suppression demandée", "warn") : ""}<strong>${money(net(payees) / 100)}</strong>${icon("right")}</summary>
+ <div class="contenu une"><section><h3>Commandes</h3>${siennes.map((o) => `<div class="between ligne"><span><b>${esc(o.reference)}</b><small>${date(o.created_at)}</small></span><span class="row">${etatCommande(o)}<b>${money(o.total_cents / 100)}</b></span></div>`).join("") || "<p>Aucune commande</p>"}</section></div>
+ ${c.erase_at && !c.reviewed_at ? `<form class="suite" data-send="review"><input name="id" type="hidden" value="${c.id}"><button>Marquer la demande comme prise en charge</button></form>` : ""}</details>`;
+        })
+        .join("") || `<div class="box">${empty("Aucun client", term ? "Aucun résultat pour cette recherche." : "", "clients")}</div>`
     );
   }
-  function stats(data) {
-    const key = (t) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris" }).format(t);
-    let days = Array.from({ length: range }, (_, i) => {
+  function resume(tab, data) {
+    const n = (...s) => data.orders.filter((o) => s.includes(o.status)).length,
+      payees = data.orders.filter((o) => o.paid_at);
+    return `<div class="cards">${
+      tab === "clients"
+        ? chiffre("Clients", data.customers.length, "Comptes enregistrés", "clients") +
+          chiffre("Acheteurs", new Set(payees.map((o) => o.customer)).size, "Au moins une commande payée", "commandes") +
+          chiffre("Contact autorisé", data.customers.filter((c) => c.marketing).length, "Actualités par e-mail", "check") +
+          chiffre("Demandes à traiter", data.customers.filter((c) => c.erase_at && !c.reviewed_at).length, "Suppression de compte", "warning")
+        : chiffre("À préparer", n("paid"), "Payées, pas encore traitées", "warning") +
+          chiffre("En préparation", n("preparing"), "À expédier", "stocks") +
+          chiffre("Expédiées", n("shipped"), "En cours de livraison", "livraison") +
+          chiffre("Livrées", n("delivered"), pluriel(data.orders.length, "commande") + " au total", "check")
+    }</div>`;
+  }
+  function bilan(data, duree) {
+    const days = Array.from({ length: duree }, (_, i) => {
       const d = new Date();
-      d.setDate(d.getDate() - range + 1 + i);
-      return key(d);
+      d.setDate(d.getDate() - duree + 1 + i);
+      return jour(d);
     });
-    let orders = data.orders.filter((x) => days.includes(key(new Date(x.created_at)))),
-      paid = data.orders.filter((x) => x.paid_at && days.includes(key(new Date(x.paid_at))));
-    const sales = (arr) => arr.reduce((s, o) => s + o.total_cents - o.refunded, 0);
-    let hits = data.traffic.filter((x) => days.includes(x.day)),
-      total = sales(paid),
+    const orders = data.orders.filter((x) => days.includes(jour(new Date(x.created_at)))),
+      paid = data.orders.filter((x) => x.paid_at && days.includes(jour(new Date(x.paid_at)))),
+      hits = data.traffic.filter((x) => days.includes(x.day)),
       top = new Map();
-    for (let o of paid)
+    for (const o of paid)
       if (o.status !== "refunded")
-        for (let l of o.snapshot.lines) top.set(l.name, (top.get(l.name) || 0) + l.qty);
-    const series = days.map((day) => ({
-      day,
-      total: sales(paid.filter((o) => key(new Date(o.paid_at)) === day)),
-      views: hits.find((x) => x.day === day)?.views || 0,
-    }));
-    const max = Math.max(1, ...series.map((x) => x.total));
-    const detail = (x) => x.day + " · " + money(x.total / 100) + " · " + x.views + " pages vues";
-    return `<div class="between"><select id="range" aria-label="Période">${[7, 30, 90].map((x) => opt(x, x + " jours", range)).join("")}</select><button id="csv">Exporter les commandes CSV</button></div>
- <div class="cards">${[
-   ["CA net test", money(total / 100)],
-   ["Commandes créées", orders.length],
-   ["Panier moyen net", paid.length ? money(total / paid.length / 100) : "—"],
-   ["Pages vues avec accord", hits.reduce((s, t) => s + t.views, 0)],
- ]
-   .map(([l, v]) => `<div class="stat">${l}<strong>${v}</strong></div>`)
-   .join("")}</div>
- <section class="box pad stack"><h2>Encaissements test</h2><small>Par date de paiement, livraison comprise, remboursements déduits. Heure de Paris.</small><div class="rnchart">${series.map((x) => `<button data-point="${esc(detail(x))}" aria-label="${esc(detail(x))}" style="height:${Math.max(2, (x.total / max) * 100)}%"></button>`).join("")}</div><output id="point">${detail(series.at(-1))}</output></section>
- <div class="box pad stack"><h2>Pièces les plus vendues</h2>${
-   [...top]
-     .sort((a, b) => b[1] - a[1])
-     .slice(0, 10)
-     .map(([k, v]) => `<p>${esc(k)} · ${v}</p>`)
-     .join("") || "<p>Aucune vente sur cette période.</p>"
- }</div>`;
+        for (const l of o.snapshot.lines) top.set(l.name, (top.get(l.name) || 0) + l.qty);
+    const court = (d) => new Date(d + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+    const series = days.map((day) => {
+      const v = net(paid.filter((o) => jour(new Date(o.paid_at)) === day)) / 100,
+        vues = hits.find((x) => x.day === day)?.views || 0;
+      return { t: court(day), v, vues, info: court(day) + " · " + money(v) + " · " + vues + " pages vues" };
+    });
+    return { orders, paid, hits, top, series, total: net(paid) / 100 };
+  }
+  const euros = (v) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: v % 1 ? 2 : 0 }).format(v);
+  function stats(data) {
+    const b = bilan(data, range),
+      vues = b.hits.reduce((s, t) => s + t.views, 0),
+      etats = [...new Set(b.orders.map((o) => o.status))].map((s) => [Commerce.label(s), b.orders.filter((o) => o.status === s).length]);
+    return `<div class="between barre"><div class="onglets" role="group" aria-label="Période">${[7, 30, 90].map((x) => `<button type="button" data-duree="${x}" aria-pressed="${x === range}">${x} jours</button>`).join("")}</div><button id="csv">${icon("upload")}Exporter les commandes CSV</button></div>
+ <div class="cards">${
+   chiffre("CA net test", money(b.total), "Remboursements déduits", "ventes") +
+   chiffre("Commandes créées", b.orders.length, pluriel(b.paid.length, "payée"), "commandes") +
+   chiffre("Panier moyen net", b.paid.length ? money(b.total / b.paid.length) : "—", "Par commande payée", "promotions") +
+   chiffre("Pages vues avec accord", vues.toLocaleString("fr-FR"), "Comptage agrégé", "eye")
+ }</div>
+ <section class="box"><div class="sectionTop"><div><h2>Encaissements test</h2><p>Par date de paiement, livraison comprise, remboursements déduits. Heure de Paris.</p></div><output id="point">${esc(b.series.at(-1).info)}</output></div><div class="pad grand">${graphique(b.series, { format: euros })}</div></section>
+ <div class="duo"><section class="box">${topBar("Pièces les plus vendues")}<div class="pad">${
+   b.top.size
+     ? rangs([...b.top].sort((a, c) => c[1] - a[1]).slice(0, 10), (v) => v + " u.")
+     : empty("Aucune vente sur cette période", "", "produits")
+ }</div></section><section class="box">${topBar("Commandes par état")}<div class="pad">${etats.length ? rangs(etats.sort((a, c) => c[1] - a[1])) : empty("Aucune commande sur cette période", "", "commandes")}</div></section></div>`;
+  }
+  /** Ventes du tableau de bord : même lecture que la page Statistiques, sans rien écrire. */
+  async function apercu() {
+    const el = $("#apercuVentes");
+    if (!el) return;
+    try {
+      const data = await commands("list");
+      if (!el.isConnected || !user) return;
+      const b = bilan(data, 30),
+        attente = data.orders.filter((o) => ["paid", "preparing"].includes(o.status)).length;
+      el.innerHTML = `<div class="sectionTop"><div><h2>Encaissements test · 30 jours</h2><p class="gros">${money(b.total)}</p></div><a href="#commandes" class="lien">${attente ? pluriel(attente, "commande") + " à traiter" : "Commandes"} ${icon("arrow")}</a></div><div class="pad">${graphique(b.series, { format: euros })}</div>`;
+    } catch (err) {
+      if (el.isConnected) el.innerHTML = empty("Ventes indisponibles", err.message, "ventes");
+    }
   }
   function csv(data) {
     const cell = (x) =>
@@ -193,7 +236,7 @@ const adminV2 = (() => {
     const token = ++seq;
     if (!el) return;
     let tab = section;
-    term = "";
+    term = statut = "";
     try {
       const data = await commands("list");
       if (token !== seq || !el.isConnected || !user) return;
@@ -207,12 +250,17 @@ const adminV2 = (() => {
           ) +
           (tab === "ventes"
             ? stats(data)
-            : '<input id="r2search" placeholder="Rechercher…" aria-label="Rechercher"><div class="stack" id="r2rows"></div>');
+            : resume(tab, data) +
+              `<label class="search">${icon("search")}<input id="r2search" type="search" placeholder="Rechercher…" aria-label="Rechercher"></label><div class="dossiers" id="r2rows"></div>`);
         if (tab === "ventes") {
-          $("#range").onchange = (e) => {
-            range = +e.target.value;
-            show();
-          };
+          $$("[data-duree]").forEach(
+            (b) =>
+              (b.onclick = () => {
+                range = +b.dataset.duree;
+                show();
+                $(`[data-duree="${range}"]`).focus();
+              }),
+          );
           $("#csv").onclick = () => csv(data);
           $$("[data-point]").forEach(
             (x) =>
@@ -222,6 +270,12 @@ const adminV2 = (() => {
           const paint = () => ($("#r2rows").innerHTML = tab === "clients" ? clients(data) : listOrders(data));
           $("#r2search").oninput = (e) => {
             term = e.target.value;
+            paint();
+          };
+          $("#r2rows").onclick = (e) => {
+            const b = e.target.closest("[data-statut]");
+            if (!b) return;
+            statut = b.dataset.statut;
             paint();
           };
           paint();
@@ -279,12 +333,14 @@ const adminV2 = (() => {
         "Une commande exige une zone active compatible avec le pays de livraison.",
         btn("zone", "Créer une zone", "plus", "", "primary"),
       ) +
-      state.zones
-        .map(
-          (z) =>
-            `<div class="box pad between"><div><b>${esc(z.name)}</b> · ${z.enabled ? "Active" : "Désactivée"}<p>${esc(z.countries.join(", "))} · ${money(z.fee / 100)} · ${esc(z.eta)}</p></div>${btn("zone", "Modifier", "edit", z.id)}</div>`,
-        )
-        .join("")
+      (state.zones.length
+        ? `<div class="cartes">${state.zones
+            .map(
+              (z) =>
+                `<article class="box pad reglage"><div class="between"><i class="pastille">${icon("livraison")}</i>${z.enabled ? badge("Active", "good") : badge("Désactivée")}</div><h2>${esc(z.name)}</h2><p class="pays">${z.countries.map((c) => `<code>${esc(c)}</code>`).join("")}</p><p><b>${money(z.fee / 100)}</b>${z.free_from != null ? " · offerte dès " + money(z.free_from / 100) : ""}${z.eta ? "<br>" + esc(z.eta) : ""}</p>${btn("zone", "Modifier", "edit", z.id)}</article>`,
+            )
+            .join("")}</div>`
+        : `<div class="box">${empty("Aucune zone", "Sans zone active, aucune commande n’est possible.", "livraison")}</div>`)
     );
   }
   function drops() {
@@ -294,13 +350,16 @@ const adminV2 = (() => {
         "Programmez la collection avant d’activer ses articles. Les horaires sont ceux de cet appareil.",
         btn("collection", "Créer", "plus", "", "primary"),
       ) +
-      state.collections
-        .map(
-          (c) =>
-            `<div class="box pad between"><div><b>${esc(c.name)}</b> · ${c.published ? "Activée" : "Brouillon"}<p>${c.opens ? date(c.opens) : "Immédiate"} → ${c.closes ? date(c.closes) : "Sans fin"} ${c.limited ? "· Édition limitée" : ""}</p></div>${btn("collection", "Configurer", "edit", c.id)}</div>`,
-        )
-        .join("")
+      (state.collections.length
+        ? `<div class="collections">${[...state.collections]
+            .sort((a, b) => (Date.parse(b.opens) || 0) - (Date.parse(a.opens) || 0))
+            .map((c) => {
+              const reste = c.opens ? Math.ceil((Date.parse(c.opens) - Date.now()) / 86400000) : 0;
+              return `<article class="box collection"><div class="photo">${img(couverture(c), "visuel", c.name)}<div class="haut">${etatCollection(c)}${c.limited ? '<span class="promo">Édition limitée</span>' : ""}</div>${reste > 0 ? `<div class="rebours"><strong>J − ${reste}</strong></div>` : ""}</div><div class="infos"><h2 class="truncate" title="${esc(c.name)}">${esc(c.name)}</h2><small>${periode(c.opens, c.closes)}</small></div><div class="actions">${btn("collection", "Configurer", "edit", c.id)}</div></article>`;
+            })
+            .join("")}</div>`
+        : `<div class="box">${empty("Aucun drop", "Créez une collection avec une date d’ouverture.", "drops")}</div>`)
     );
   }
-  return { busyBox, mount, zone, shipping, drops };
+  return { busyBox, mount, apercu, zone, shipping, drops };
 })();

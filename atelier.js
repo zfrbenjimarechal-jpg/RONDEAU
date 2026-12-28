@@ -31,7 +31,7 @@ const Atelier = (() => {
   let d = blank(), ref = {}, side = "front", index = -1, changed = false, stack = [], future = [], epoch = 0;
   let mode3d = false, plein = false, grille = true, fondTransparent = false, taille = "2400", vue = "vue";
   let run, task, studio, renderNumber = 0, refresh3d = 0, dernier, poseVoulue, envoye = {}, geste = null, survole = null, saisie = null;
-  let bitmaps = new Map(), traites = new Map();
+  let bitmaps = new Map(), traites = new Map(), attendu = null;
   // Sans décodage d'image ou sans moteur, la maquette dessinée d'origine prend le relais.
   let classique = typeof Image.prototype.decode !== "function";
   const root = () => $("#atelier"), calques = (f = side) => d[f] || [], active = () => calques()[index];
@@ -127,7 +127,7 @@ const Atelier = (() => {
       for (const [k, n] of [["hidden", "cache"], ["locked", "verrou"], ["flip", "miroir"]]) if (k in a && pris(k)) a[n] = true;
       const forme = pris("toolShape"), encre = pris("tint");
       if (forme && hex.test(encre)) a.teinte = encre;
-      a.x = num(a.x, 0, 900, 450); a.y = num(a.y, 0, 1200, 448); a.w = num(a.w, 10, 870, 210); a.angle = num(a.angle, -180, 180, 0); a.opacity = num(a.opacity, 0, 100, 100);
+      a.x = num(a.x, 0, 900, 450); a.y = num(a.y, 0, 1200, 448); a.w = num(a.w, 10, 900, 210); a.angle = num(a.angle, -180, 180, 0); a.opacity = num(a.opacity, 0, 100, 100);
       if (!a.src && typeof a.text === "string") {
         if (!fonts.includes(a.font)) { notes.add(`police « ${a.font || "inconnue"} » remplacée par Inter`); a.font = "Inter"; }
         if (!hex.test(a.ink)) a.ink = "#111111";
@@ -448,14 +448,118 @@ const Atelier = (() => {
     root().querySelector("[data-tool=undo]").disabled = !stack.length;
     root().querySelector("[data-tool=redo]").disabled = !future.length;
   }
+  async function enregistrer() {
+    const owner = user.id;
+    if (!d.name.trim()) { $("[data-bind=name]").focus(); throw Error("Nommez votre projet."); }
+    if (!$("[data-bind=hex]").reportValidity()) return false;
+    if (JSON.stringify(d).length > 3900000) throw Error("Projet trop lourd. Retirez ou réduisez une image.");
+    busy = true; root().inert = true;
+    try {
+      const ecrire = (cle) => rpc("r2_manage", { op: "saveDesign", payload: { ...cle, name: d.name, data: d } });
+      // Le projet d'un produit porte l'identifiant de ce produit : un seul projet par vêtement, même à deux.
+      const unique = !ref.id && d.produit?.id;
+      const r = !unique ? await ecrire(ref) : await ecrire({ id: unique }).catch(async (e) => {
+        const pris = await rpc("r2_manage", { op: "design", payload: { id: unique } }).catch(() => null);
+        if (pris?.data && !pris.archived) throw Error("Un projet existe déjà pour ce vêtement. Actualisez la page puis utilisez « Modifier dans l’Atelier ».");
+        if (state.designs.some((x) => x.id === unique)) throw e;
+        return ecrire({});
+      });
+      if (user?.id !== owner) return false;
+      ref = { id: r.id, version: r.version }; changed = false; clearTimeout(minuterie); brouillon("delete").catch(() => {});
+      state.designs = [r, ...state.designs.filter((x) => x.id !== r.id)];
+      mount();
+      toast(document.body.hasAttribute("data-essai") ? "Projet local enregistré." : "Brouillon partagé enregistré.");
+    } finally { busy = false; if (root()) root().inert = false; }
+    return true;
+  }
+  // ---------------------------------------------------------------- vêtements déjà en boutique
+  const article = () => d.produit && items.find((x) => x.id === d.produit.id);
+  const coloris = (p) => (p.colors?.length ? p.colors : [{ id: null, name: p.color || "", hex: "#ffffff", main: true }]);
+  /** Bandeau d'une création rattachée à un produit : toutes les mises à jour vont vers cette même fiche. */
+  function lien() {
+    const p = article(); if (!p) return "";
+    const l = coloris(p);
+    return `<div class="box pad studio-row lien-boutique"><strong>Produit existant · ${esc(p.name)}</strong>${l.length > 1 ? `<select id="tonArticle" aria-label="Coloris à reprendre">${l.map((c) => opt(c.id, c.name, d.produit.ton)).join("")}</select>` : ""}${(Immersion.config(p.id, { models: {} }).preset !== "plain" ? cmd("origineArticle", "Motifs d’origine") : "") + cmd("rechargerArticle", "Repartir du rendu en boutique") + cmd("actualiser", "Actualiser le produit 3D", "primary")}</div>`;
+  }
+  async function reglages3d() {
+    try { return await Immersion.read(true); }
+    catch (e) { if (!/absente/.test(e.message)) throw e; return { models: {}, rev: 0, absente: true }; }
+  }
+  /** Reprend le vêtement 3D d'une fiche : coupe, couleurs, matière et motifs d'origine, chacun sur son calque. */
+  async function reprendreArticle(id, ton, neuf = false, origine = false) {
+    const p = items.find((x) => x.id === id), owner = user.id, debut = epoch;
+    if (!p) throw Error("Choisissez un vêtement de la boutique.");
+    if ((changed || (!ref.id && (await brouillon("get").catch(() => null)))) && !(await ask("Remplacer la création en cours ?", "Elle n’est pas enregistrée et sera remplacée par « " + p.name + " ».", "Remplacer"))) return;
+    const libre = () => root() && user?.id === owner && epoch === debut;
+    const etat = $("#studioState"); if (etat) etat.textContent = "Lecture du vêtement…";
+    try {
+      // un projet déjà rattaché à cette fiche garde ses calques : il est rouvert plutôt que recréé
+      if (!neuf) for (const x of [...state.designs.filter((x) => x.id === id), ...state.designs.filter((x) => x.id !== id && x.name === p.name)]) {
+        const obj = await rpc("r2_manage", { op: "design", payload: { id: x.id } });
+        if (!libre()) return;
+        if (obj?.data?.produit?.id !== id) continue;
+        const { data } = moderniser(obj.data);
+        if (!valide(data)) continue;
+        await brouillon("delete").catch(() => {});
+        reset(data, { id: x.id, version: obj.version }); mount();
+        return toast("Projet Atelier de « " + p.name + " » rouvert avec tous ses calques.");
+      }
+      const regles = origine ? { models: {} } : await reglages3d(), m = Immersion.config(id, regles), l = coloris(p), t = l.find((c) => c.id === ton) || l.find((c) => c.main) || l[0], o = Immersion.options(p, t, m);
+      const art = m.custom ? await rpc("rn_scene_art", { pid: id, editing: true }) : null, { originaux, importe, aplati } = await import("./images/scene/origine.js");
+      const s = art?.studio, obj = { ...blank(), name: p.name, model: s?.model || "T-shirt", color: o.color, colorName: t.name || "", produit: { id, ton: t.id } };
+      let f = s ? { ...(await aplati(art.front, "front", s.effect)), ...(await aplati(art.back, "back", s.effect)) } : originaux(m.preset, o.ink);
+      if (!s && art?.front) f.front = await importe(art.front, "front");
+      if (!s && art?.back) f.back = await importe(art.back, "back");
+      if (s) {
+        for (const [a, b] of [["sleeve", "sleeveColor"], ["collar", "collarColor"], ["rib", "ribColor"], ["cord", "cordColor"]]) if (s[a]) obj[b] = s[a];
+        obj.studio = Object.fromEntries(["light", "effect", "exposure", "fabric", "chine", "lavage", "angle", "contraste"].filter((k) => s[k] !== undefined).map((k) => [k, s[k]]));
+      }
+      for (const k of Object.keys(FACES)) if (f[k]?.length) obj[k] = f[k].map((a) => ({ angle: 0, opacity: 100, ...a }));
+      if (!libre()) return;
+      if (!valide(obj)) throw Error("Les motifs de ce vêtement sont illisibles. Rien n’a été modifié.");
+      const ici = ref; reset(obj, neuf && ici.id && d.produit?.id === id ? ici : {});
+      side = obj.back.length > obj.front.length ? "back" : "front"; mark(); mount(); if (side === "back") studio?.tourner(side);
+      const n = Object.keys(FACES).reduce((q, k) => q + calques(k).length, 0);
+      toast(n ? n + " calque" + (n > 1 ? "s" : "") + " repris de « " + p.name + " »." + (s ? " Ce rendu avait été aplati : un calque par face et par technique." : "") : "« " + p.name + " » n’a pas de motif séparé, seulement des photos. Le vêtement est ouvert sans marquage : importez le visuel d’origine.");
+    } finally { if (etat?.isConnected && etat.textContent === "Lecture du vêtement…") etat.textContent = changed ? "Modifications locales" : ref.id ? "Version " + ref.version : "Nouveau projet"; }
+  }
+  /** Met à jour la 3D de la fiche d'origine. La fiche, ses prix, ses stocks et ses photos ne changent pas. */
+  async function actualiser() {
+    const p = article(), doc = d, owner = user.id;
+    if (!p) throw Error("Ce produit n’existe plus.");
+    const regles = await reglages3d();
+    if (regles.absente) throw Error("La 3D personnalisée n’est pas encore activée dans Supabase. Enregistrez le projet : tous ses calques seront gardés. Voir docs/PUBLIER-GITHUB.md.");
+    const m = Immersion.config(p.id, regles), l = coloris(p), t = l.find((c) => c.id === d.produit.ton), suit = m.mode === "cloth" && t?.hex.toLowerCase() === d.color.toLowerCase(), avis = [];
+    if (l.length > 1 && m.mode === "ink") avis.push("Les " + l.length + " coloris auront la même encre dans la vue 3D.");
+    if (l.length > 1 && !suit && m.mode === "cloth") avis.push("Les " + l.length + " coloris auront le même tissu dans la vue 3D.");
+    if (!m.custom && m.preset !== "plain") avis.push("L’imprimé animé d’origine sera remplacé par cette version. Vous pourrez le remettre depuis Vitrine 3D, menu Imprimé.");
+    if (!(await ask("Actualiser « " + p.name + " » ?", ["La vue 3D de ce produit sera mise à jour" + (p.active ? " pour les clients" : "") + ". Aucune nouvelle fiche n’est créée et le projet est enregistré.", ...avis].join(" "), "Actualiser"))) return;
+    if (!(await enregistrer())) return;
+    await charger();
+    const { secours, ...art } = await motifs();
+    if (!root() || d !== doc || user?.id !== owner) return;
+    busy = true; root().inert = true;
+    try {
+      const { simplifie } = await SceneAdmin.transmettre({ enabled: true, preset: "plain", mode: suit ? "cloth" : "fixed", color: d.color, custom: true, ...art, pid: p.id, hero: regles.hero || null, motion: regles.motion, brush: regles.brush }, secours, regles.rev);
+      toast("« " + p.name + " » est à jour en 3D" + (simplifie ? ", en version simplifiée." : "."));
+    } finally { busy = false; if (root()) root().inert = false; }
+  }
+  /** Ouvre une fiche depuis une autre page de l'administration. */
+  function ouvrirArticle(id) {
+    if (root()) return reprendreArticle(id).catch((e) => toast(e.message, true));
+    attendu = id; location.hash = "atelier";
+  }
+
   function mount() {
     if (!root()) return;
     const s = settings(), essai = document.body.hasAttribute("data-essai");
     if (!manches() && (side === "left" || side === "right")) { side = "front"; index = -1; }
     root().innerHTML = `<div class="box pad studio-row projets"><select id="models" aria-label="Projets"><option value="">${essai ? "Mes projets locaux" : "Vos projets partagés"}</option>${state.designs.map((x) => opt(x.id, x.name + " · v" + x.version, ref.id)).join("")}</select>
  ${cmd("open", "Ouvrir") + cmd("new", "Nouveau") + cmd("clone", "Dupliquer") + cmd("archive", "Archiver") + cmd("save", "Enregistrer", "primary")}
+ <span class="reprise-article"><select id="articles" aria-label="Vêtement de la boutique"><option value="">Vêtements de la boutique</option>${items.map((x) => opt(x.id, x.name, d.produit?.id)).join("")}</select>${cmd("article", "Modifier dans l’Atelier")}</span>
  <small id="studioState" role="status">${changed ? "Modifications locales" : ref.id ? "Version " + ref.version : "Nouveau projet"}</small></div>
  <div id="reprise" class="box pad studio-row" hidden></div>
+ ${lien()}
  <div class="workbench">
  <div class="box pad stack volet">
  <small>01 &nbsp; / &nbsp; LA PIÈCE</small>
@@ -493,7 +597,7 @@ const Atelier = (() => {
  <label>Technique par défaut<select data-bind="effect">${options(TECHNIQUES, s.effect)}</select></label>
  <div id="layers" class="stack"></div>
  <div class="stack atelier-send"><small>03 &nbsp; / &nbsp; LA BOUTIQUE</small>
- ${cmd("product", "Préparer la fiche produit")}
+ ${cmd("product", d.produit ? "Créer une autre fiche produit" : "Préparer la fiche produit")}
  ${cmd("transfer", "Transférer en vitrine 3D", "primary")}
  <small>La fiche reçoit les photos de la création. La vitrine reçoit le vêtement 3D. Aucun envoi automatique.</small></div>
  <div class="stack atelier-export"><small>04 &nbsp; / &nbsp; LES EXPORTS</small><div class="studio-row">
@@ -504,6 +608,7 @@ const Atelier = (() => {
  <div class="studio-row">${cmd("png", "PNG 2D") + cmd("motif", "Motif transparent") + cmd("impression", "Fichier d’impression 300 dpi") + cmd("sheet", "Fiche PDF / Imprimer")}</div></div></div></div>`;
     ecouter();
     barre(); layers(); draw(); proposer();
+    if (attendu) { const id = attendu; attendu = null; reprendreArticle(id).catch((e) => toast(e.message, true)); }
     document.fonts?.ready.then(() => { if (root()) { envoye = {}; draw(); } });
   }
   const REGLAGES = ["light", "exposure", "bg", "effect", "fabric", "chine", "lavage", "angle", "contraste"];
@@ -861,6 +966,10 @@ const Atelier = (() => {
       return;
     }
     if (k === "transfer") return toShop();
+    if (k === "article") return reprendreArticle($("#articles").value);
+    if (k === "rechargerArticle") return reprendreArticle(d.produit.id, $("#tonArticle")?.value || d.produit.ton, true);
+    if (k === "origineArticle") return reprendreArticle(d.produit.id, $("#tonArticle")?.value || d.produit.ton, true, true);
+    if (k === "actualiser") return actualiser();
     if (k === "product") return produit();
     if (k === "sheet") return fiche();
     if (k === "png") {
@@ -902,7 +1011,7 @@ const Atelier = (() => {
     const owner = user.id, api = (op, payload) => rpc("r2_manage", { op, payload });
     if (["new", "open", "archive"].includes(k) && changed && !(await ask("Quitter la création ?", "Les modifications locales ne sont pas enregistrées.", "Continuer"))) return;
     if (k === "new") { await brouillon("delete").catch(() => {}); reset(); mount(); return; }
-    if (k === "clone") { ref = {}; d.name = (d.name + " (copie)").slice(0, 100); mark(); mount(); return; }
+    if (k === "clone") { ref = {}; delete d.produit; d.name = (d.name + " (copie)").slice(0, 100); mark(); mount(); return; }
     if (k === "open" || k === "archive") {
       const id = $("#models").value, meta = state.designs.find((x) => x.id === id);
       if (!meta) throw Error("Sélectionnez un projet.");
@@ -924,21 +1033,7 @@ const Atelier = (() => {
       }
       mount(); return;
     }
-    if (k === "save") {
-      if (!d.name.trim()) { $("[data-bind=name]").focus(); throw Error("Nommez votre projet."); }
-      if (!$("[data-bind=hex]").reportValidity()) return;
-      if (JSON.stringify(d).length > 3900000) throw Error("Projet trop lourd. Retirez ou réduisez une image.");
-      busy = true; root().inert = true;
-      try {
-        const r = await api("saveDesign", { ...ref, name: d.name, data: d });
-        if (user?.id !== owner) return;
-        ref = { id: r.id, version: r.version }; changed = false; clearTimeout(minuterie); brouillon("delete").catch(() => {});
-        state.designs = [r, ...state.designs.filter((x) => x.id !== r.id)];
-        mount();
-        toast(document.body.hasAttribute("data-essai") ? "Projet local enregistré." : "Brouillon partagé enregistré.");
-      } finally { busy = false; if (root()) root().inert = false; }
-      return;
-    }
+    if (k === "save") { await enregistrer(); return; }
     const a = active(), arr = calques();
     if (!a) return;
     saveStep();
@@ -956,5 +1051,5 @@ const Atelier = (() => {
     if (k === "up" || k === "down") { arr.splice(index, 1); index = borne(index + (k === "up" ? 1 : -1), 0, arr.length); arr.splice(index, 0, a); }
     layers(); draw();
   }
-  return { shell, mount, reset, pause, moderniser, dirty: () => changed };
+  return { shell, mount, ouvrirArticle, reset, pause, moderniser, dirty: () => changed };
 })();

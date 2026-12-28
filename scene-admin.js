@@ -41,6 +41,37 @@ const SceneAdmin = (() => {
       image.close();
     }
   }
+  /** Écrit la 3D d'une fiche existante. Même contrôle de version pour la Vitrine 3D et l'Atelier. */
+  async function transmettre(payload, secours, rev, vivant = () => true) {
+    const envoyer = () =>
+      db.rpc(payload.studio ? "rn_atelier_save" : "rn_scene_save", { payload, expected: rev });
+    let { data, error } = await envoyer(),
+      simplifie = false;
+    // Migration 07 absente : version simplifiée, seulement avec l'accord explicite de l'administrateur.
+    if (vivant() && error?.code === "23514" && payload.studio && secours) {
+      if (
+        !(await ask(
+          "Enregistrer une version simplifiée ?",
+          "La migration 07 n’est pas installée. Les manches imprimées, les matières et les techniques multiples ne seront pas reprises en vitrine.",
+          "Version simplifiée",
+        )) ||
+        !vivant()
+      )
+        throw Error("Aucun réglage enregistré. Installez la migration 07 pour garder toute la création.");
+      Object.assign(payload, secours);
+      ({ data, error } = await envoyer());
+      simplifie = true;
+    }
+    if (error || !Number.isInteger(data))
+      throw Error(
+        error?.code === "PGRST202" && payload.studio
+          ? "L’extension de transfert Atelier 04 est absente. Aucun réglage enregistré."
+          : error?.code === "40001"
+            ? "Réglages modifiés par votre associé. Rechargez avant de recommencer."
+            : "Enregistrement impossible. Vérifiez vos droits et la connexion.",
+      );
+    return { rev: data, simplifie };
+  }
   async function mount() {
     const root = $("#rn-editor"),
       owner = user.id;
@@ -182,6 +213,7 @@ const SceneAdmin = (() => {
      )
      .join("")}</select></label>
    <strong id="rn-source"></strong>
+   <button type="button" id="rn-atelier">Modifier dans l’Atelier</button>
    <label>Imprimé<select id="rn-print">${Object.entries(Immersion.names)
      .map(([v, n]) => opt(v, n, m.preset))
      .join("")}</select></label>
@@ -215,6 +247,14 @@ const SceneAdmin = (() => {
         mark();
         preview();
       };
+    async function modifier() {
+      if (
+        unsaved &&
+        !(await ask("Ouvrir l’Atelier ?", "Les réglages non enregistrés seront perdus.", "Ouvrir"))
+      )
+        return;
+      if (live()) Atelier.ouvrirArticle(chosen.id);
+    }
     picker.onchange = async () => {
       const p = items.find((a) => a.id === picker.value);
       if (
@@ -282,6 +322,7 @@ const SceneAdmin = (() => {
       preview();
     };
     slot.onclick = (e) => {
+      if (e.target.id === "rn-atelier") return modifier();
       const key = e.target.dataset.clear;
       if (key) {
         art[key] = null;
@@ -329,40 +370,12 @@ const SceneAdmin = (() => {
       root.inert = true;
       busy = true;
       try {
-        const envoyer = () =>
-          db.rpc(art.studio ? "rn_atelier_save" : "rn_scene_save", {
-            payload,
-            expected: settings.rev,
-          });
-        let { data, error } = await envoyer();
+        const { rev: data, simplifie } = await transmettre(payload, secours, settings.rev, live);
         if (!live()) return;
-        // Migration 07 absente : version simplifiée, seulement avec l'accord explicite de l'administrateur.
-        if (error?.code === "23514" && art.studio && secours) {
-          if (
-            !(await ask(
-              "Enregistrer une version simplifiée ?",
-              "La migration 07 n’est pas installée. Les manches imprimées, les matières et les techniques multiples ne seront pas reprises en vitrine.",
-              "Version simplifiée",
-            )) ||
-            !live()
-          )
-            throw Error(
-              "Aucun réglage enregistré. Installez la migration 07 pour garder toute la création.",
-            );
+        if (simplifie) {
           Object.assign(art, secours);
-          Object.assign(payload, secours);
-          ({ data, error } = await envoyer());
-          if (!live()) return;
-          if (!error) preview();
+          preview();
         }
-        if (error || !Number.isInteger(data))
-          throw Error(
-            error?.code === "PGRST202" && art.studio
-              ? "L’extension de transfert Atelier 04 est absente. Aucun réglage enregistré."
-              : error?.code === "40001"
-                ? "Réglages modifiés par votre associé. Rechargez avant de recommencer."
-                : "Enregistrement impossible. Vérifiez vos droits et la connexion.",
-          );
         settings.models[chosen.id] = m;
         Object.assign(settings, {
           hero,
@@ -382,5 +395,5 @@ const SceneAdmin = (() => {
     };
     await load(initial);
   }
-  return { shell, mount, preparer, renommer, vider };
+  return { shell, mount, transmettre, preparer, renommer, vider };
 })();

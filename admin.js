@@ -247,6 +247,7 @@ function render() {
   section = available.includes(location.hash.slice(1).split("?")[0])
     ? location.hash.slice(1).split("?")[0]
     : "accueil";
+  const alertes = items.filter((p) => sum(p) <= state.threshold).length;
   const groups = {
     accueil: "Vue générale",
     produits: "Catalogue",
@@ -256,7 +257,7 @@ function render() {
   $("#navigation").innerHTML = available
     .map(
       (k) =>
-        `${groups[k] ? `<small>${groups[k]}</small>` : ""}<a href="#${k}" ${k === section ? 'aria-current="page"' : ""}>${icon(k)}${labels[k]}${k === "produits" ? `<b>${items.length}</b>` : ""}</a>`,
+        `${groups[k] ? `<small>${groups[k]}</small>` : ""}<a href="#${k}" ${k === section ? 'aria-current="page"' : ""}>${icon(k)}<span>${labels[k]}</span>${k === "produits" ? `<b>${items.length}</b>` : k === "stocks" && alertes ? `<b class="alerte" title="À réapprovisionner">${alertes}</b>` : ""}</a>`,
     )
     .join("");
   $("#identity").innerHTML =
@@ -275,7 +276,7 @@ function render() {
     equipe: team,
     activite: () =>
       heading("Historique", "Les 100 dernières actions accessibles à votre rôle.") +
-      `<div class="box pad">${activity(state.events)}</div>`,
+      `<div class="stack">${journal(state.events)}</div>`,
     commandes: adminV2.busyBox,
     clients: adminV2.busyBox,
     ventes: adminV2.busyBox,
@@ -290,23 +291,88 @@ function render() {
   if(section==="scene")SceneAdmin.mount();
   if (section === "atelier") Atelier.mount();
   adminV2.mount();
-  if ($("#results")) {
-    const q = new URLSearchParams(location.hash.split("?")[1]);
-    if (q.has("filter")) $("#filter").value = q.get("filter");
-    $("#filters").oninput = fillList;
-    fillList();
+  if (section === "accueil") adminV2.apercu();
+  if ($("#results")) brancherListe();
+  // L'entrée animée ne joue qu'au changement de page, pas après chaque enregistrement.
+  if (view.dataset.page !== section) {
+    view.dataset.page = section;
+    view.classList.remove("entree");
+    void view.offsetWidth;
+    view.classList.add("entree");
+    window.scrollTo(0, 0);
   }
 }
 function activity(events) {
-  return events.length
-    ? events
+  if (!events.length)
+    return empty("Pas encore d’activité", "Les prochains changements apparaîtront ici.", "activite");
+  const symbole = {
+    stock: "stocks",
+    product: "produits",
+    publish: "eye",
+    trash: "trash",
+    collection: "collections",
+    category: "collections",
+    promo: "promotions",
+    saveDesign: "atelier",
+    status: "commandes",
+    zone: "livraison",
+    member: "equipe",
+    appearance: "boutique",
+    settings: "parametres",
+  };
+  return events
+    .map(
+      (e) =>
+        `<div class="event"><div class="avatar">${icon(symbole[e.action] || "activite")}</div><div><b>${esc(actions[e.action])}</b><span>${esc(e.action === "member" ? e.detail.replace(/(owner|editor|stock)$/, (k) => names[k]) : e.detail)}</span><time>${esc(e.actor)} · ${date(e.at)}</time></div></div>`,
+    )
+    .join("");
+}
+function journal(events) {
+  const jours = new Map();
+  for (const e of events) {
+    const k = new Date(e.at).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+    jours.set(k, [...(jours.get(k) || []), e]);
+  }
+  return jours.size
+    ? [...jours]
         .map(
-          (e) =>
-            `<div class="event"><div class="avatar">${icon(e.action === "stock" ? "stocks" : e.action === "product" ? "produits" : "activite")}</div><div><b>${esc(actions[e.action])}</b><span>${esc(e.action === "member" ? e.detail.replace(/(owner|editor|stock)$/, (k) => names[k]) : e.detail)}</span><time>${esc(e.actor)} · ${date(e.at)}</time></div></div>`,
+          ([jour, liste]) =>
+            `<section class="box jour"><div class="sectionTop"><h2>${esc(jour)}</h2>${compte(liste.length)}</div><div class="pad">${activity(liste)}</div></section>`,
         )
         .join("")
-    : empty("Pas encore d’activité", "Les prochains changements apparaîtront ici.", "activite");
+    : `<div class="box">${activity([])}</div>`;
 }
+const compte = (n) => `<span class="compte">${n.toLocaleString("fr-FR")}</span>`;
+const ordreTaille = (a, b) => {
+  const r = (k) => (usual.includes(k) ? usual.indexOf(k) : 50);
+  return r(a) - r(b) || a.localeCompare(b, "fr", { numeric: true });
+};
+const niveau = (n) => (n === 0 ? "vide" : n <= state.threshold ? "faible" : "plein");
+/** Courbe ou barres d'une seule mesure. Chaque point reste lisible au survol, au doigt et au clavier. */
+function graphique(serie, { barres = false, format = (v) => v.toLocaleString("fr-FR") } = {}) {
+  const haut = Math.max(0, ...serie.map((x) => x.v)),
+    p = 10 ** Math.floor(Math.log10(haut || 1)),
+    max = haut ? [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => k >= haut) : 1,
+    n = serie.length,
+    y = (v) => 100 - (v / max) * 100,
+    pts = serie.map((x, i) => `${(((i + 0.5) / n) * 100).toFixed(2)},${y(x.v).toFixed(2)}`),
+    reperes = [...new Set([0, Math.floor((n - 1) / 2), n - 1])];
+  return `<div class="graphe ${barres ? "barres" : ""}"><div class="axe"><span>${format(haut ? max : 0)}</span><span>${haut ? format(max / 2) : ""}</span><span>${haut ? format(0) : ""}</span></div>
+ <div class="trace">${barres ? "" : `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon points="${pts[0].split(",")[0]},100 ${pts.join(" ")} ${pts.at(-1).split(",")[0]},100"/><polyline points="${pts.join(" ")}"/></svg>`}
+ <div class="colonnes">${serie.map((x, i) => `<button type="button" class="${i < n / 2 ? "" : "fin"}" data-point="${esc(x.info)}" aria-label="${esc(x.info)}"><i style="${barres ? "height" : "bottom"}:${100 - y(x.v)}%"></i></button>`).join("")}</div></div>
+ <div class="reperes">${barres ? serie.map((x) => `<span>${esc(x.t)}</span>`).join("") : reperes.map((i) => `<span>${esc(serie[i].t)}</span>`).join("")}</div></div>`;
+}
+const rangs = (lignes, format = (v) => v) => {
+  const max = Math.max(1, ...lignes.map(([, v]) => v));
+  return `<div class="rangs">${lignes.map(([t, v, s]) => `<div><span class="truncate" title="${esc(t)}">${esc(t)}</span><b>${esc(format(v))}</b>${s ? `<small>${esc(s)}</small>` : ""}<i style="width:${Math.max(v ? 2 : 0, (v / max) * 100)}%"></i></div>`).join("")}</div>`;
+};
+const chiffre = (titre, valeur, detail, key, lien = "", part = null) =>
+  `<${lien ? `a href="#${lien}"` : "div"} class="stat"><div class="metric">${esc(titre)}<i class="pastille">${icon(key)}</i></div><strong>${esc(valeur)}</strong><small>${esc(detail)}</small>${part === null ? "" : `<div class="jauge"><i style="width:${Math.round(part * 100)}%"></i></div>`}</${lien ? "a" : "div"}>`;
+const puces = (p, max = 5) =>
+  `<span class="puces" title="${esc(p.colors.map((c) => c.name).join(", "))}">${p.colors
+    .slice(0, max)
+    .map((c) => chip(c.hex))
+    .join("")}${p.colors.length > max ? `<small>+${p.colors.length - max}</small>` : ""}</span>`;
 function cell(p) {
   return `<div class="row">${img(p.images[0])}<div class="cell"><b class="truncate" title="${esc(p.name)}">${esc(p.name)}</b><small class="truncate">${esc(p.category)} · ${esc(p.color)}${p.colors.length > 1 ? " + " + (p.colors.length - 1) : ""}</small></div></div>`;
 }
@@ -318,6 +384,8 @@ function stockStatus(p) {
       ? badge(n + " en stock", "warn")
       : badge(n + " en stock", "good");
 }
+const prix = (p) =>
+  `${p.sale != null ? `<s class="muted">${money(p.price)}</s> ` : ""}<b>${money(p.sale ?? p.price)}</b>`;
 function overview() {
   const n = items.length,
     live = items.filter((p) => p.active).length,
@@ -326,27 +394,20 @@ function overview() {
     low = items.filter((p) => sum(p) > 0 && sum(p) <= state.threshold).length,
     alerts = items.filter((p) => sum(p) <= state.threshold).sort((a, b) => sum(a) - sum(b)),
     editor = state.role !== "stock",
-    where = editor ? "produits" : "stocks";
-  const stats = [
-    ["Produits", n, live + " en ligne · " + (n - live) + " en brouillon", "produits", where],
-    ["Stock total", qty, "Toutes tailles confondues", "stocks", "stocks"],
-    [
-      "Stock faible",
-      low,
-      state.threshold ? "De 1 à " + state.threshold + " unités" : "Alerte désactivée",
-      "warning",
-      "stocks?filter=low",
-    ],
-    ["En rupture", none, "Aucune unité disponible", "commandes", "stocks?filter=out"],
-  ];
-  const part = (x) => (n ? (x * 100) / n : 0);
-  const more = (k, t) => `<a href="#${k}" class="row" style="font-size:13px">${t} ${icon("arrow")}</a>`;
-  const latest = items
-    .slice(0, 5)
-    .map(
-      (p) =>
-        `<tr><td>${cell(p)}</td><td>${money(p.sale ?? p.price)}</td><td>${status(p)}</td><td>${mini(editor ? "edit" : "stock", "Modifier", "edit", p.id)}</td></tr>`,
-    );
+    where = editor ? "produits" : "stocks",
+    part = (x) => (n ? x / n : 0),
+    valeur = items.reduce((x, p) => x + sum(p) * (p.sale ?? p.price), 0);
+  const more = (k, t) => `<a href="#${k}" class="lien">${t} ${icon("arrow")}</a>`;
+  const tailles = new Map(),
+    familles = new Map();
+  for (const p of items) {
+    familles.set(p.category || "Sans catégorie", (familles.get(p.category || "Sans catégorie") || 0) + sum(p));
+    for (const c of p.colors)
+      for (const [k, v] of Object.entries(c.stock)) tailles.set(k, (tailles.get(k) || 0) + Number(v));
+  }
+  const parTaille = [...tailles]
+    .sort((a, b) => ordreTaille(a[0], b[0]))
+    .map(([t, v]) => ({ t, v, info: `Taille ${t} · ${v} unité${v > 1 ? "s" : ""}` }));
   return (
     heading(
       "Tableau de bord",
@@ -358,35 +419,67 @@ function overview() {
       }),
       editor ? btn("new", "Ajouter un produit", "plus", "", "primary") : more("stocks", "Gérer les stocks"),
     ) +
-    `<div class="cards">${stats.map(([t, v, sub, i, k]) => `<a class="stat" href="#${k}"><div class="metric">${t}${icon(i)}</div><strong>${v.toLocaleString("fr-FR")}</strong><small>${esc(sub)}</small></a>`).join("")}</div>
- <div class="split"><div class="stack"><section class="box">${topBar("Derniers produits", more(where, "Tout voir"))}${latest.length ? table(["Produit", "Prix", "Statut", ""], latest) : empty("Catalogue vide", "Ajoutez votre premier produit.")}</section>
- <section class="box">${topBar("Articles à réapprovisionner", more("stocks", "Gérer les stocks"))}${
-   alerts.length
-     ? table(
-         ["Produit", "Disponibilité", ""],
-         alerts
-           .slice(0, 6)
-           .map(
-             (p) =>
-               `<tr><td>${cell(p)}</td><td>${stockStatus(p)}</td><td>${btn("stock", "Ajuster", "", p.id)}</td></tr>`,
-           ),
-       )
-     : empty("Aucune alerte", "Le seuil est fixé à " + state.threshold + " unités par produit.", "check")
- }</section></div>
- <div class="stack"><section class="box dark">${topBar("État des stocks", icon("stocks"))}<div class="pad distribution">
- <div class="ring" style="background:conic-gradient(#fff 0 ${part(n - low - none)}%,#a7a9b0 0 ${part(n - none)}%,#55555e 0)"><div><strong>${n}</strong><small>Produits</small></div></div>
+    `<div class="cards">${
+      chiffre("Produits", n.toLocaleString("fr-FR"), live + " en ligne · " + (n - live) + " en brouillon", "produits", where, part(live)) +
+      chiffre("Stock total", qty.toLocaleString("fr-FR"), money(valeur) + " au prix de vente", "stocks", "stocks") +
+      chiffre("Stock faible", low, state.threshold ? "De 1 à " + state.threshold + " unités" : "Alerte désactivée", "warning", "stocks?filter=low", part(low)) +
+      chiffre("En rupture", none, "Aucune unité disponible", "commandes", "stocks?filter=out", part(none))
+    }</div>
+ <div class="split">${editor ? '<section class="box" id="apercuVentes" aria-live="polite"><div class="attente"><i></i><i></i><i></i></div></section>' : `<section class="box">${topBar("Activité récente", more("activite", "Tout voir"))}<div class="pad">${activity(state.events.slice(0, 4))}</div></section>`}
+ <section class="box dark">${topBar("Santé du catalogue", more("stocks", "Stocks"))}<div class="pad distribution">
+ <div class="ring" style="background:conic-gradient(#fff 0 ${part(n - low - none) * 100}%,#9a9ca5 0 ${part(n - none) * 100}%,#3d3d45 0)"><div><strong>${Math.round(part(n - low - none) * 100)} %</strong><small>disponible</small></div></div>
  <div class="legend">${[
    ["Disponible", n - low - none, "#fff"],
-   ["Stock faible", low, "#a7a9b0"],
-   ["Rupture", none, "#55555e"],
+   ["Stock faible", low, "#9a9ca5"],
+   ["Rupture", none, "#3d3d45"],
  ]
    .map(
      ([t, v, c]) =>
        `<div class="between"><span><i class="dot" style="background:${c}"></i>${t}</span><b>${v}</b></div>`,
    )
-   .join("")}</div></div></section>
- <section class="box">${topBar("Activité récente", more("activite", "Tout voir"))}<div class="pad">${activity(state.events.slice(0, 5))}</div></section></div></div>`
+   .join("")}</div></div></section></div>
+ <section class="box">${topBar("Derniers produits", more(where, "Tout voir"))}${
+   n
+     ? `<div class="bande">${items
+         .slice(0, 6)
+         .map(
+           (p) =>
+             `<button type="button" data-op="${editor ? "edit" : "stock"}" data-id="${p.id}">${img(p.images[0], "visuel")}<span class="between"><b class="truncate">${esc(p.name)}</b></span><span class="between"><small>${money(p.sale ?? p.price)}</small><i class="etat ${p.active ? "on" : ""}" title="${p.active ? "En ligne" : "Brouillon"}"></i></span></button>`,
+         )
+         .join("")}</div>`
+     : empty("Catalogue vide", "Ajoutez votre premier produit.")
+ }</section>
+ <div class="trio"><section class="box">${topBar("À réapprovisionner", more("stocks?filter=low", "Voir"))}${
+   alerts.length
+     ? `<div class="pad liste">${alerts
+         .slice(0, 5)
+         .map(
+           (p) => `<div class="between">${cell(p)}<div class="row">${stockStatus(p)}${mini("stock", "Ajuster", "edit", p.id)}</div></div>`,
+         )
+         .join("")}</div>`
+     : empty("Aucune alerte", "Le seuil est fixé à " + state.threshold + " unités par produit.", "check")
+ }</section>
+ <section class="box">${topBar("Stock par taille", compte(qty))}<div class="pad">${parTaille.length ? graphique(parTaille, { barres: true }) : empty("Aucune taille", "", "stocks")}</div></section>
+ <section class="box">${topBar("Stock par catégorie")}<div class="pad">${familles.size ? rangs([...familles].sort((a, b) => b[1] - a[1]).slice(0, 6), (v) => v + " u.") : empty("Aucune catégorie", "", "collections")}</div></section></div>
+ ${editor ? `<section class="box">${topBar("Activité récente", more("activite", "Tout voir"))}<div class="pad flux">${activity(state.events.slice(0, 6))}</div></section>` : ""}`
   );
+}
+// Préférence d'affichage de cet appareil. Aucune donnée de la boutique.
+let affichage = "grille";
+try {
+  if (localStorage.getItem("rondeau-admin-vue") === "tableau") affichage = "tableau";
+} catch {}
+function filtres(stock) {
+  const vifs = state.products.filter((p) => !p.removed);
+  return [
+    ["", "Tous", vifs.length],
+    ...(stock ? [] : [["active", "En ligne", vifs.filter((p) => p.active).length], ["draft", "Brouillons", vifs.filter((p) => !p.active).length]]),
+    ["low", "Stock faible", vifs.filter((p) => sum(p) > 0 && sum(p) <= state.threshold).length],
+    ["out", "Rupture", vifs.filter((p) => !sum(p)).length],
+    ...(stock
+      ? [["active", "En ligne", vifs.filter((p) => p.active).length], ["draft", "Brouillons", vifs.filter((p) => !p.active).length]]
+      : [["removed", "Corbeille", state.products.length - vifs.length]]),
+  ];
 }
 function listing(stock) {
   return (
@@ -399,17 +492,62 @@ function listing(stock) {
         : "Gérez les fiches et leur visibilité en boutique.",
       stock ? "" : btn("new", "Ajouter un produit", "plus", "", "primary"),
     ) +
-    `<div class="box"><div id="filters" class="tools">
+    `<div id="filters"><input type="hidden" id="filter"><div class="onglets" role="group" aria-label="Filtrer">${filtres(stock)
+      .map(([k, t, n]) => `<button type="button" data-filtre="${k}">${t}${compte(n)}</button>`)
+      .join("")}</div>
+ <div class="tools">
  <label class="search">${icon("search")}<input id="term" placeholder="Rechercher un produit, une couleur…" type="search" aria-label="Rechercher"></label>
  <select id="group" aria-label="Catégorie">${opt("", "Toutes les catégories")}${state.categories.map((c) => opt(c.id, c.name)).join("")}</select>
- <select id="filter" aria-label="Filtrer">${opt("", "Tous les produits")}${opt("low", "Stock faible")}${opt("out", "Rupture")}${opt("active", "En ligne")}${opt("draft", "Brouillons")}${stock ? "" : opt("removed", "Corbeille")}</select>
- </div><div id="results"></div></div>`
+ <select id="tri" aria-label="Trier">${opt("", "Ordre du catalogue")}${opt("nom", "Nom, A à Z")}${opt("bas", "Stock croissant")}${opt("haut", "Stock décroissant")}${stock ? "" : opt("prix", "Prix croissant")}</select>
+ <div class="bascule" role="group" aria-label="Affichage">${[
+   ["grille", "Vue grille", "accueil"],
+   ["tableau", "Vue tableau", "menu"],
+ ]
+   .map(([k, t, i]) => `<button type="button" data-vue="${k}" title="${t}" aria-label="${t}">${icon(i)}</button>`)
+   .join("")}</div>
+ </div></div>${stock ? `<p class="legende"><span class="plein">Disponible</span><span class="faible">Faible${state.threshold ? " · 1 à " + state.threshold : ""}</span><span class="vide">Rupture</span><span class="absent">Non proposée</span></p>` : ""}<div id="results"></div>`
   );
+}
+function actionsProduit(p, carte = false) {
+  return p.removed
+    ? btn("restore", "Restaurer", "reload", p.id)
+    : mini("edit", "Modifier", "edit", p.id) +
+        (carte ? "" : mini("atelier", "Modifier dans l’Atelier", "scene", p.id)) +
+        mini("copy", "Dupliquer", "copy", p.id) +
+        mini("publish", p.active ? "Dépublier" : "Publier", p.active ? "hide" : "eye", p.id) +
+        mini("trash", "Supprimer", "trash", p.id, "danger");
+}
+/** Une ligne par couleur, une colonne par taille. */
+function matrice(p) {
+  const tailles = [...new Set(p.colors.flatMap((c) => Object.keys(c.stock)))].sort(ordreTaille);
+  if (!tailles.length) return '<p class="vierge">Aucune taille proposée.</p>';
+  return `<div class="matrice"><table><thead><tr><th scope="col">Couleur</th>${tailles.map((t) => `<th scope="col">${esc(t)}</th>`).join("")}</tr></thead><tbody>${p.colors
+    .map(
+      (c) =>
+        `<tr><th scope="row"><span>${chip(c.hex)}<em class="truncate" title="${esc(c.name)}">${esc(c.name)}</em></span></th>${tailles
+          .map((t) => {
+            const n = c.stock[t];
+            return n === undefined
+              ? '<td><i class="absent" title="Non proposée">—</i></td>'
+              : `<td><i class="${niveau(Number(n))}" title="${esc(c.name + " · " + t + " · " + n)}">${n}</i></td>`;
+          })
+          .join("")}</tr>`,
+    )
+    .join("")}</tbody></table></div>`;
+}
+function carteProduit(p) {
+  return `<article class="fiche ${p.active ? "" : "brouillon"}"><div class="photo">${img(p.images[0], "visuel", p.name)}<div class="haut">${p.removed ? badge("Corbeille") : status(p)}${p.sale != null ? '<span class="promo">Promo</span>' : p.fresh ? '<span class="promo">Nouveau</span>' : ""}</div>${p.removed ? "" : `<button type="button" class="voile" data-op="edit" data-id="${p.id}" aria-label="Modifier ${esc(p.name)}"></button>`}</div>
+ <div class="infos"><div><b class="truncate" title="${esc(p.name)}">${esc(p.name)}</b><small class="truncate">${esc(p.category)}</small></div><div class="between"><span class="prix">${prix(p)}</span>${puces(p)}</div>
+ <div class="between">${stockStatus(p)}<small>${[...new Set(p.colors.flatMap((c) => Object.entries(c.stock).filter(([, v]) => v > 0).map(([k]) => k)))].sort(ordreTaille).map(esc).join(" ")}</small></div></div>${p.removed ? "" : btn("atelier", "Modifier dans l’Atelier", "scene", p.id, "vers-atelier")}<div class="actions">${actionsProduit(p, true)}</div></article>`;
+}
+function carteStock(p) {
+  return `<article class="box reserve"><div class="between">${cell(p)}${stockStatus(p)}</div>${matrice(p)}<div class="between"><small>${p.active ? "En ligne" : "Brouillon"} · ${p.colors.length} couleur${p.colors.length > 1 ? "s" : ""}</small>${btn("stock", "Ajuster", "edit", p.id)}</div></article>`;
 }
 function fillList() {
   const q = $("#term").value.trim().toLowerCase(),
     f = $("#filter").value,
     c = $("#group").value,
+    tri = $("#tri").value,
     stock = section === "stocks";
   const list = state.products.filter(
     (p) =>
@@ -424,108 +562,144 @@ function fillList() {
       }[f] ??
         true),
   );
+  const ordre = {
+    nom: (a, b) => a.name.localeCompare(b.name, "fr"),
+    bas: (a, b) => sum(a) - sum(b),
+    haut: (a, b) => sum(b) - sum(a),
+    prix: (a, b) => (a.sale ?? a.price) - (b.sale ?? b.price),
+  }[tri];
+  if (ordre) list.sort(ordre);
+  $$("[data-filtre]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.filtre === f));
+  $$("[data-vue]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.vue === affichage));
   const rows = list.map(
     (p) =>
       `<tr><td>${cell(p)}</td>${
         stock
-          ? `<td class="stock-cell">${p.colors
-              .map(
-                (c) =>
-                  `<div class="stock-detail">${chip(c.hex)}<b>${esc(c.name)}</b> <span>${esc(
-                    Object.entries(c.stock)
-                      .map(([k, v]) => k + " × " + v)
-                      .join(" · ") || "—",
-                  )}</span></div>`,
-              )
-              .join("")}
-</td><td>${stockStatus(p)}</td><td>${btn("stock", "Ajuster", "edit", p.id)}</td>`
-          : `<td>${p.sale != null ? `<s class="muted">${money(p.price)}</s> ` : ""}${money(p.sale ?? p.price)}</td><td>${sum(p)}</td><td>${p.removed ? "Corbeille" : status(p)}</td><td><div class="actions">${
-              p.removed
-                ? btn("restore", "Restaurer", "reload", p.id)
-                : mini("edit", "Modifier", "edit", p.id) +
-                  mini("copy", "Dupliquer", "copy", p.id) +
-                  mini("publish", p.active ? "Dépublier" : "Publier", p.active ? "hide" : "eye", p.id) +
-                  mini("trash", "Supprimer", "trash", p.id, "danger")
-            }</div></td>`
+          ? `<td class="stock-cell">${matrice(p)}</td><td>${stockStatus(p)}</td><td>${btn("stock", "Ajuster", "edit", p.id)}</td>`
+          : `<td>${prix(p)}</td><td>${puces(p)}</td><td>${stockStatus(p)}</td><td>${p.removed ? "Corbeille" : status(p)}</td><td><div class="actions">${actionsProduit(p)}</div></td>`
       }</tr>`,
   );
-  $("#results").innerHTML = rows.length
-    ? table(
-        stock
-          ? ["Article", "Tailles", "Disponibilité", "Action"]
-          : ["Article", "Prix", "Stock", "Statut", "Actions"],
-        rows,
-      )
-    : empty("Aucun article", "Vérifiez les filtres ou ajoutez un produit.");
+  $("#results").innerHTML = !list.length
+    ? `<div class="box">${empty("Aucun article", "Vérifiez les filtres ou ajoutez un produit.")}</div>`
+    : affichage === "grille"
+      ? `<div class="${stock ? "reserves" : "fiches"}">${list.map(stock ? carteStock : carteProduit).join("")}</div>`
+      : `<div class="box">${table(
+          stock
+            ? ["Article", "Tailles et couleurs", "Disponibilité", "Action"]
+            : ["Article", "Prix", "Couleurs", "Stock", "Statut", "Actions"],
+          rows,
+        )}</div>`;
 }
-
+function brancherListe() {
+  const q = new URLSearchParams(location.hash.split("?")[1]),
+    zone = $("#filters");
+  if (q.has("filter")) $("#filter").value = q.get("filter");
+  zone.oninput = fillList;
+  zone.onclick = (e) => {
+    const b = e.target.closest("[data-filtre],[data-vue]");
+    if (!b) return;
+    if (b.dataset.vue) {
+      affichage = b.dataset.vue;
+      try {
+        localStorage.setItem("rondeau-admin-vue", affichage);
+      } catch {}
+    } else $("#filter").value = b.dataset.filtre;
+    fillList();
+  };
+  fillList();
+}
+const periode = (a, b) => `${esc(a ? date(a) : "Immédiate")} → ${esc(b ? date(b) : "Sans fin")}`;
+function etatCollection(c) {
+  const now = Date.now();
+  return !c.published
+    ? badge("Brouillon")
+    : c.closes && Date.parse(c.closes) <= now
+      ? badge("Terminée")
+      : c.opens && Date.parse(c.opens) > now
+        ? badge("Programmée", "warn")
+        : badge(c.featured ? "À la une" : "En ligne", "good");
+}
+/** Couverture choisie, sinon première photo d'un article, comme en boutique. */
+function couverture(c) {
+  const pieces = items.filter((p) => c.items.includes(p.id));
+  return c.cover || pieces.find((p) => p.active && p.images[0])?.images[0] || pieces.find((p) => p.images[0])?.images[0];
+}
 function groupsView() {
-  const group = (kind, title, list) =>
-    `<section class="box">${topBar(title, btn(kind, "Créer", "plus"))}${
-      !list.length
-        ? empty(
-            "Aucune collection",
-            "Regroupez plusieurs produits pour les présenter ensemble.",
-            "collections",
-          )
-        : table(
-            ["Nom", "Articles", "Ordre", "Actions"],
-            list.map(
-              (
-                c,
-              ) => `<tr><td><div class="row">${kind === "collection" ? img(c.cover) : ""}<div><strong>${esc(c.name)}</strong>${kind === "collection" ? `<br><small>${c.published ? (c.featured ? "À la une" : "En ligne") : "Brouillon"}</small>` : ""}</div></div></td>
- <td>${items.filter((p) => (kind === "category" ? p.categoryId === c.id : c.items.includes(p.id))).length}</td><td>${c.position}</td><td>${mini(kind, "Modifier", "edit", c.id) + mini(kind === "category" ? "dropCategory" : "dropCollection", "Supprimer", "trash", c.id, "danger")}</td></tr>`,
-            ),
-          )
-    }</section>`;
+  const total = (c) => items.filter((p) => c.items.includes(p.id)).length,
+    dans = (c) => items.filter((p) => p.categoryId === c.id).length;
   return (
     heading(
       "Collections et catégories",
       "Les collections publiées et à la une apparaissent sur l’accueil. Les deux collections principales ouvrent la liste.",
+      btn("collection", "Créer une collection", "plus", "", "primary"),
     ) +
-    `<div class="stack">${group("collection", "Collections", state.collections)}${group("category", "Catégories", state.categories)}</div>`
+    (state.collections.length
+      ? `<div class="collections">${state.collections
+          .map(
+            (c) =>
+              `<article class="box collection"><div class="photo">${img(couverture(c), "visuel", c.name)}<div class="haut">${etatCollection(c)}${c.limited ? '<span class="promo">Édition limitée</span>' : ""}</div></div><div class="infos"><div class="between"><h2 class="truncate" title="${esc(c.name)}">${esc(c.name)}</h2><small>Ordre ${c.position}</small></div><small>${total(c)} article${total(c) > 1 ? "s" : ""}${c.opens || c.closes ? " · " + periode(c.opens, c.closes) : ""}</small></div><div class="actions">${btn("collection", "Modifier", "edit", c.id) + mini("dropCollection", "Supprimer", "trash", c.id, "danger")}</div></article>`,
+          )
+          .join("")}</div>`
+      : `<div class="box">${empty("Aucune collection", "Regroupez plusieurs produits pour les présenter ensemble.", "collections")}</div>`) +
+    `<section class="box">${topBar("Catégories", btn("category", "Créer", "plus"))}${
+      state.categories.length
+        ? table(
+            ["Nom", "Articles", "Part du catalogue", "Ordre", "Actions"],
+            state.categories.map(
+              (c) =>
+                `<tr><td><strong>${esc(c.name)}</strong></td><td>${dans(c)}</td><td><div class="jauge"><i style="width:${items.length ? (dans(c) / items.length) * 100 : 0}%"></i></div></td><td>${c.position ?? ""}</td><td>${mini("category", "Modifier", "edit", c.id) + mini("dropCategory", "Supprimer", "trash", c.id, "danger")}</td></tr>`,
+            ),
+          )
+        : empty("Aucune catégorie", "Créez-en une avant d’ajouter un produit.", "collections")
+    }</section>`
   );
 }
 function promotions() {
+  const now = Date.now(),
+    etat = (p) =>
+      !p.enabled
+        ? ["Désactivée", ""]
+        : p.ends && Date.parse(p.ends) <= now
+          ? ["Terminée", ""]
+          : p.starts && Date.parse(p.starts) > now
+            ? ["Prévue", "warn"]
+            : ["Active", "good"],
+    actives = state.promos.filter((p) => etat(p)[0] === "Active").length;
   return (
     heading(
       "Promotions",
       "Le meilleur prix entre le tarif de la fiche et les remises applicables est retenu. Les codes en euros s’appliquent après les remises automatiques.",
       btn("promo", "Créer une promotion", "plus", "", "primary"),
     ) +
-    `<div class="box">${
-      !state.promos.length
-        ? empty("Aucune promotion", "Créez une remise automatique ou un code panier.", "promotions")
-        : table(
-            ["Nom", "Remise", "Application", "Période", "État", "Actions"],
-            state.promos.map((p) => {
-              const now = Date.now(),
-                s = !p.enabled
-                  ? badge("Désactivée")
-                  : p.ends && Date.parse(p.ends) <= now
-                    ? badge("Terminée")
-                    : p.starts && Date.parse(p.starts) > now
-                      ? badge("Prévue", "warn")
-                      : badge("Active", "good");
-              return `<tr><td><strong>${esc(p.name)}</strong></td><td>${p.kind === "fixed" ? money(p.cents / 100) : p.kind === "shipping" ? "Livraison offerte" : p.percent + " %"}</td><td>${esc(p.code || "Automatique")}</td><td>${esc(p.starts ? date(p.starts) : "Immédiate")} → ${esc(p.ends ? date(p.ends) : "Sans fin")}</td><td>${s}</td><td>${mini("promo", "Modifier", "edit", p.id) + mini("dropPromo", "Supprimer", "trash", p.id, "danger")}</td></tr>`;
-            }),
-          )
-    }</div>`
+    (state.promos.length
+      ? `<div class="cards trois">${
+          chiffre("Actives", actives, "Appliquées en ce moment", "check") +
+          chiffre("Codes panier", state.promos.filter((p) => p.code).length, "Saisis par le client", "promotions") +
+          chiffre("Automatiques", state.promos.filter((p) => !p.code).length, "Sans code à saisir", "reload")
+        }</div><div class="bons">${state.promos
+          .map((p) => {
+            const [t, c] = etat(p);
+            return `<article class="box bon ${t === "Active" ? "actif" : ""}"><div class="valeur"><strong>${p.kind === "fixed" ? money(p.cents / 100) : p.kind === "shipping" ? icon("livraison") : p.percent + " %"}</strong><small>${p.kind === "shipping" ? "Livraison offerte" : "de remise"}</small></div><div class="infos"><div class="between"><h3 class="truncate" title="${esc(p.name)}">${esc(p.name)}</h3>${badge(t, c)}</div><p>${p.code ? `<code>${esc(p.code)}</code>` : "Automatique"}</p><small>${periode(p.starts, p.ends)}</small><div class="actions">${btn("promo", "Modifier", "edit", p.id) + mini("dropPromo", "Supprimer", "trash", p.id, "danger")}</div></div></article>`;
+          })
+          .join("")}</div>`
+      : `<div class="box">${empty("Aucune promotion", "Créez une remise automatique ou un code panier.", "promotions")}</div>`)
   );
 }
 function team() {
   return (
     heading("Équipe", "Accès verrouillé aux deux comptes d’origine.") +
-    table(
-      ["Compte", "Rôle"],
-      state.members.map((m) => `<tr><td>${esc(m.email)}</td><td>${esc(names[m.role])}</td></tr>`),
-    )
+    `<div class="cartes">${state.members
+      .map(
+        (m) =>
+          `<article class="box pad membre"><div class="avatar">${esc(m.email.slice(0, 2).toUpperCase())}</div><div class="cell"><b class="truncate" title="${esc(m.email)}">${esc(m.email)}</b><small>${esc(names[m.role])}</small></div>${m.email === user.email ? badge("Vous", "good") : icon("lock")}</article>`,
+      )
+      .join("")}</div>`
   );
 }
 function settings(appearance) {
   const s = state.site;
-  const box = (title, desc, op, key) =>
-    `<div class="box pad"><div class="between"><div><h2>${title}</h2><p>${esc(desc)}</p></div>${btn(op, "Modifier", key)}</div></div>`;
+  const box = (title, desc, op, key, symbole) =>
+    `<article class="box pad reglage"><i class="pastille">${icon(symbole)}</i><h2>${title}</h2><p>${esc(desc)}</p>${btn(op, "Modifier", key)}</article>`;
   return (
     heading(
       appearance ? "Personnalisation" : "Paramètres",
@@ -533,21 +707,17 @@ function settings(appearance) {
         ? "Personnalisez les contenus de votre boutique en conservant sa mise en page."
         : "Gérez les informations publiques et les règles de votre boutique.",
     ) +
-    `<div class="stack">${
+    `<div class="cartes">${
       appearance
-        ? box("Accueil", s.title || "RONDEAU", "home", "edit") +
-          box(
-            "Logo et bannières",
-            "Le logo d’origine reste disponible à tout moment.",
-            "images",
-            "boutique",
-          ) +
-          box("Annonce et pied de page", s.footer || "© RONDEAU", "footer", "edit")
-        : box("Informations de la boutique", s.store || "RONDEAU", "info", "edit") +
+        ? box("Accueil", s.title || "RONDEAU", "home", "edit", "boutique") +
+          box("Logo et bannières", "Le logo d’origine reste disponible à tout moment.", "images", "edit", "upload") +
+          box("Annonce et pied de page", s.footer || "© RONDEAU", "footer", "edit", "menu")
+        : box("Informations de la boutique", s.store || "RONDEAU", "info", "edit", "boutique") +
           box(
             "Livraison et options",
             "Seuil de stock faible par produit · " + state.threshold + " unités",
             "rules",
+            "edit",
             "parametres",
           )
     }</div>`
@@ -1210,6 +1380,8 @@ document.addEventListener("click", async (e) => {
         return openProduct(p, op === "copy");
       case "stock":
         return openStock(p);
+      case "atelier":
+        return Atelier.ouvrirArticle(id);
       case "tone":
       case "addTone":
       case "removeTone":

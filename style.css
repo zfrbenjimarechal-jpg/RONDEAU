@@ -500,7 +500,7 @@ h3 {
 }
 .cat-list {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc((100% - 2 * var(--gap)) / 3)), 1fr));
   gap: var(--gap);
 }
 .cat-list a {
@@ -508,21 +508,47 @@ h3 {
   display: block;
 }
 .cat-img {
-  aspect-ratio: 1.28;
+  aspect-ratio: 1;
+  position: relative;
 }
 .cat-img img {
-  transform: scale(1.25);
+  object-position: 50% 24%;
+}
+@media (min-width: 651px) {
+  /* Une seule catégorie occupe la rangée. Le recadrage privilégie le motif du dos. */
+  .cat-list a:only-child .cat-img { aspect-ratio: 2.15; }
+  .cat-list a:only-child img { object-position: center 62%; }
+  .cat-list a:only-child h3 { left: 4%; font-size: clamp(2rem, 3.4vw, 5rem); }
+  .cat-list a:only-child:after { right: 4%; }
+  .cat-list a:first-child:nth-last-child(2) .cat-img,
+  .cat-list a:first-child:nth-last-child(2) + a .cat-img { aspect-ratio: 1.1; }
+}
+.cat-list a:after {
+  content: "";
+  position: absolute;
+  right: 7%;
+  bottom: 8%;
+  height: clamp(18px, 1.55vw, 32px);
+  aspect-ratio: 1;
+  background: linear-gradient(135deg, transparent 46%, white 47% 54%, transparent 55%);
+  border-top: 2px solid white;
+  border-right: 2px solid white;
+  margin-bottom: clamp(4px,.45vw,12px);
+  pointer-events: none;
+  transition: transform .48s var(--ease);
 }
 .cat-img:after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(transparent 40%, #0007);
+  background: linear-gradient(180deg, transparent 43%, rgb(0 0 0 / 15%) 60%, rgb(0 0 0 / 77%));
 }
 .cat-list h3 {
   position: absolute;
   bottom: 8%;
   left: 7%;
+  right: 20%;
+  line-height: 1.14;
   color: white;
   font-size: clamp(1.5rem, 2.2vw, 3rem);
   letter-spacing: -0.04em;
@@ -533,33 +559,127 @@ footer {
   padding: 58px var(--pad) 28px;
   margin-top: clamp(65px, 7vw, 140px);
 }
-.foot-top {
-  align-items: flex-start;
-  display: grid;
-  grid-template-columns: 2fr 1fr 1fr;
-  gap: 30px;
+/* Le pied de la boutique reste indépendant de celui du compte. */
+.signature {
+  background: #090909;
+  color: #fff;
+  overflow: clip;
+  padding-top: clamp(42px, 4vw, 88px);
 }
-.foot-top .logo {
-  font-size: clamp(1.9rem, 3.8vw, 4.5rem);
+.foot-top {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(145px, .75fr) 1fr 1.15fr minmax(170px, 2fr);
+  gap: 30px clamp(22px, 3vw, 76px);
 }
 .foot-top nav {
   display: grid;
   justify-items: start;
-  gap: 12px;
-  font-size: 0.9rem;
+  min-width: 0;
+  font-size: clamp(.87rem, .86vw, 1.05rem);
+  letter-spacing: -.025em;
 }
 .foot-top nav strong {
-  margin-bottom: 6px;
+  font-size: .69rem;
+  color: #aaa;
+  text-transform: uppercase;
+  letter-spacing: .13em;
+  margin-bottom: 12px;
 }
-.foot-top nav a,
-.foot-top nav button {
-  color: #c8c8c8;
+.foot-top nav :is(a, button) {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding-block: 5px;
   text-align: left;
+  text-underline-offset: .26em;
+  overflow-wrap: anywhere;
+}
+.sig-commandes {
+  justify-self: end;
+}
+.sig-commandes .logo img {
+  width: clamp(96px, 8.3vw, 170px);
+}
+.sig-commandes .logo img:not([data-asset]) {
+  filter: invert(1);
+  mix-blend-mode: screen;
+}
+.sig-marque {
+  margin: max(42px, 8.6vw) calc(1.7vw - var(--pad)) 0;
+  user-select: none;
+  touch-action: manipulation;
+}
+.sig-mot {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  pointer-events: none;
+}
+.sig-trait {
+  stroke: #090909;
+  stroke-width: 24;
+  stroke-linejoin: round;
+  paint-order: stroke fill;
+}
+.sig-lettre {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.sig-remplace {
+  opacity: 0;
+  transform: translateY(70%) rotate(32deg);
+}
+.sig-animee .sig-lettre {
+  transition: opacity .22s, transform .38s cubic-bezier(.15,.83,.3,1.15);
+}
+.sig-animee .sig-remplace {
+  transition: opacity .19s .17s, transform .32s .17s;
+}
+.signature #extra {
+  line-height: 1.65;
+  border-top: 1px solid #373737;
+  padding-top: 22px;
+}
+@media (max-width: 1020px) {
+  .foot-top {
+    grid-template-columns: .85fr 1fr 1.1fr;
+    column-gap: 22px;
+  }
+  .sig-commandes {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    justify-self: start;
+  }
+}
+@media (max-width: 650px) {
+  .foot-top {
+    grid-template-columns: 1fr 1.12fr;
+    gap: 26px 16px;
+  }
+  .foot-top nav {
+    font-size: .86rem;
+  }
+  .foot-top nav strong { margin-bottom: 6px; }
+  .foot-top nav :is(a, button) { min-height: 42px; }
+  .foot-top nav:last-of-type {
+    grid-column: 1 / -1;
+    grid-template-columns: 1fr 1.12fr;
+    column-gap: 16px;
+  }
+  .foot-top nav:last-of-type strong { grid-column: 1 / -1; }
+  .sig-marque { margin-inline: -2vw; }
+  .signature .foot-end {
+    flex-direction: row;
+    margin-top: 20px;
+    font-size: .73rem;
+  }
 }
 .foot-end {
   border-top: 1px solid #373737;
   padding-top: 22px;
-  margin-top: 52px;
+  margin-top: clamp(24px, 3vw, 58px);
   font-size: 0.8rem;
   color: #aaa;
   gap: 20px;
@@ -1103,9 +1223,6 @@ legend {
   .card a:hover img {
     transform: scale(1.045);
   }
-  .cat-list a:hover img {
-    transform: scale(1.31);
-  }
   .foot-top nav :is(a, button):hover {
     text-decoration: underline;
     color: white;
@@ -1220,13 +1337,6 @@ legend {
   .panel-head {
     padding-top: 14px;
     padding-bottom: 14px;
-  }
-  .foot-top {
-    grid-template-columns: 1fr 1fr;
-  }
-  .foot-top .logo {
-    grid-column: span 2;
-    margin: 0 0 5px;
   }
 }
 @media (max-width: 650px) {
@@ -1345,13 +1455,6 @@ legend {
   .cat-list {
     grid-template-columns: 1fr;
   }
-  .cat-img {
-    aspect-ratio: 2;
-  }
-  .cat-list h3 {
-    bottom: 14%;
-    left: 6%;
-  }
   .titlebar {
     margin-bottom: 20px;
   }
@@ -1419,12 +1522,6 @@ legend {
   }
   footer {
     padding-top: 38px;
-  }
-  .foot-top {
-    gap: 25px 12px;
-  }
-  .foot-top nav {
-    font-size: 0.84rem;
   }
   .foot-end {
     gap: 6px;
@@ -1515,8 +1612,7 @@ legend {
 .intro .btn {
   display: inline-flex;
 }
-.visual img,
-.cat-img img {
+.visual img {
   object-fit: contain;
   background: white;
 }
@@ -1533,9 +1629,7 @@ legend {
   height: auto;
   max-width: 100%;
 }
-.foot-top .logo img {
-  width: clamp(150px, 18vw, 260px);
-}
+
 @media (max-width: 600px) {
   .top .logo img {
     width: 112px;
@@ -1802,8 +1896,7 @@ legend {
 }
 /* Même cadre pour tous les produits, sans filtre qui modifie les teintes. */
 .visual,
-.pic-stage,
-.cat-img {
+.pic-stage {
   background: #f6f6f5;
   box-shadow:
     0 6px 16px -9px #1112,
@@ -1814,7 +1907,6 @@ legend {
   aspect-ratio: 4/5;
 }
 .visual img,
-.cat-img img,
 .primary-photo img,
 .mini img,
 .line img,
@@ -1827,13 +1919,18 @@ legend {
   object-position: center;
 }
 .visual img,
-.primary-photo img,
-.cat-img img {
+.primary-photo img {
   padding: 4%;
   filter: drop-shadow(0 9px 10px rgba(0, 0, 0, 0.085));
 }
-.cat-list a:hover img {
-  transform: scale(1.035);
+.cat-img img {
+  object-fit: cover;
+  padding: 0;
+  filter: none;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .cat-list a:hover img { transform: scale(1.045); }
+  .cat-list a:hover:after { transform: translate(2px, -2px); }
 }
 :is(.visual, .primary-photo, .zoom-image, .thumbs, .line, .mini, .cat-img, .edition-art)
   img[data-asset]:not([src^="blob:"]):not([title]) {

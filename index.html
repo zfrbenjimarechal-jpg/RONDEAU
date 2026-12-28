@@ -11,17 +11,18 @@
     <title>RONDEAU — Boutique</title>
     <link rel="icon" href="images/logo.webp" />
     <link rel="preload" href="fonts/BebasNeue_400Regular.ttf" as="font" type="font/ttf" crossorigin />
-    <link rel="stylesheet" href="style.css?v=4" />
+    <link rel="stylesheet" href="style.css?accueil" />
     <link rel="stylesheet" href="v2.css?v=4" />
-    <link rel="stylesheet" href="immersion.css?v=4" />
-    <script defer src="immersion.js?v=4"></script>
+    <link rel="stylesheet" href="immersion.css?accueil" />
+    <script defer src="immersion.js?accueil"></script>
     <script defer src="vendor/supabase-2.90.1.js"></script>
     <script defer src="supabase.js?v=4"></script>
     <script defer src="catalogue.js?v=4"></script>
     <script defer src="configuration.js?v=4"></script>
     <script defer src="client.js?v=4"></script>
     <script defer src="vitrine.js?v=4"></script>
-    <script defer src="boutique.js?v=4"></script>
+    <script defer src="boutique.js?categories"></script>
+    <script defer src="images/signature.js?accueil"></script>
   </head>
   <body>
     <a class="skip" href="#contenu">Aller au contenu</a>
@@ -50,25 +51,64 @@
       </div>
     </header>
     <main id="contenu" tabindex="-1"></main>
-    <footer>
+    <footer class="signature">
       <div class="foot-top">
-        <a class="logo" href="#accueil"><img src="images/wordmark.webp" alt="RONDEAU" /></a>
         <nav aria-label="Boutique">
-          <strong>Boutique</strong><a href="compte.html">Mon compte</a
-          ><a href="#sorties">Prochaines sorties</a> <a href="#catalogue">Tous les articles</a
-          ><a href="#nouveautes">Nouveautés</a>
+          <strong>Boutique</strong>
+          <a href="#catalogue">Tous les articles</a>
+          <a href="#nouveautes">Nouveautés</a>
+          <a href="#sorties">Prochaines sorties</a>
           <a href="#favoris">Mes favoris</a>
+          <a href="compte.html">Mon compte</a>
+        </nav>
+        <nav aria-label="Aide">
+          <strong>Aide</strong>
+          <button type="button" data-action="guide">Guide des tailles</button>
+          <button type="button" data-action="info">Commandes et livraison</button>
+          <a href="informations.html#livraison">Livraison et retours</a>
+          <a href="informations.html#faq">FAQ et contact</a>
         </nav>
         <nav aria-label="Informations">
-          <strong>Aide</strong><a href="informations.html#faq">FAQ et contact</a
-          ><a href="informations.html#mentions">Mentions légales et CGV</a
-          ><a href="informations.html#confidentialite">Confidentialité</a
-          ><a href="informations.html#livraison">Livraison et retours</a
-          ><button data-consent>Mes choix de confidentialité</button>
-          <button data-action="guide">Guide des tailles</button>
-          <button data-action="info">Commandes et livraison</button>
-          <button data-action="data">Mes données</button>
+          <strong>Informations</strong>
+          <a href="informations.html#mentions">Mentions légales et CGV</a>
+          <a href="informations.html#confidentialite">Confidentialité</a>
+          <button type="button" data-action="data">Mes données</button>
+          <button type="button" data-consent>Mes choix de confidentialité</button>
         </nav>
+        <div class="sig-commandes">
+          <a class="logo" href="#accueil" aria-label="RONDEAU, accueil">
+            <img src="images/wordmark.webp" alt="RONDEAU" />
+          </a>
+        </div>
+      </div>
+      <!-- Tracés X3 du projet, posés comme dans le pied d’origine. Aucun chargement 3D. -->
+      <div class="sig-marque">
+        <svg class="sig-mot" viewBox="0 0 4390 740" role="img" aria-label="RONDEAU" fill="currentColor">
+          <g class="sig-lettre" data-lettre="R" data-centre="341 369">
+            <path fill-rule="evenodd" transform="translate(-120 -133)" d="M234 779c-5-3-5-6-3-25 4-43 4-65 4-268-1-128-1-206-2-215-4-37-4-44 2-47 3-1 282-1 294 0 108 12 164 82 143 176-9 41-44 76-92 91-6 2-14 5-18 6-11 5-36 12-44 13-9 2-14 4-18 7-5 4-2 6 14 9 20 4 24 8 42 40 5 9 17 30 26 47 10 17 23 40 29 50 25 43 41 70 55 91 18 27 19 26-32 26-51-1-52-1-83-56-26-46-41-72-50-89-51-91-58-98-88-89-36 11 16-27 64-46 74-29 107-66 112-121 6-77-34-132-100-139-7-1-23-3-36-4-39-6-124-5-130 1-6 6-6-6-5 258 0 232 1 253 4 273 2 11 0 11-45 12-26 0-41-1-43-1z"/>
+          </g>
+          <g class="sig-lettre sig-remplace" data-lettre="O" data-centre="974.5 366.5">
+            <path fill-rule="evenodd" transform="translate(-60 -1690)" d="M1011 2333c-34-4-39-4-48-8-5-2-14-4-19-6-17-4-62-28-80-43-22-19-27-23-39-38-19-22-21-26-33-47-12-21-18-36-22-49 0-4-3-12-5-18-10-29-9-104 1-135 2-7 4-15 5-18 0-2 3-10 5-16 5-11 9-20 24-46 6-11 36-48 45-55 31-25 39-31 60-42 15-9 48-22 54-22 1 0 6-1 12-3 29-10 98-10 129 0 35 10 44 14 64 25 23 12 28 15 50 34 38 31 86 104 86 129 0 1 2 8 4 15 10 30 10 103 1 132-2 6-5 16-6 20-5 17-18 44-31 66-10 16-35 44-48 55-34 27-32 25-58 40-16 9-26 13-40 17-7 2-16 5-20 6-15 6-66 10-91 7zM1128 2299c112-19 163-155 106-284-3-6-5-12-6-14-9-30-58-93-102-130-15-12-58-38-71-42-2 0-6-2-9-4-3-1-12-4-18-5-7-1-17-4-22-5-57-17-131 13-165 66-34 54-37 153-7 213 1 3 4 9 6 14 4 13 27 52 37 65 51 66 103 104 169 122 23 6 59 8 82 4z"/>
+          </g>
+          <g class="sig-lettre" data-lettre="N" data-centre="1603.5 366">
+            <path fill-rule="evenodd" transform="translate(58 -135)" d="M1325 778c-5-2-5-7-3-27 2-13 4-29 4-59 1-23 2-46 3-53 1-19 0-373-1-391-3-27-7-25 37-25 53-1 49-2 66 24 17 26 27 42 35 55 8 13 44 68 67 105 9 13 25 39 63 99 20 31 39 60 41 63 8 13 39 61 48 75 5 8 11 19 15 24 4 6 10 17 16 24 5 8 12 20 15 26 11 17 15 20 20 14 1-3 1-23 1-189 0-203 0-209-8-237-1-6-3-15-4-19-1-4-5-18-9-30-11-33-11-35 14-35 25 0 26 2 21 37-5 42-9 448-4 491 3 26 3 26-1 28-6 3-82 3-87 0-4-3 0 3-78-119-31-49-63-99-71-111-7-12-28-44-46-72-17-28-34-53-36-57-4-7-21-32-35-55-9-14-21-32-32-50-3-5-8-12-10-15-2-4-7-11-10-16-9-15-12-17-17-12-3 4-4 348-1 373 1 8 2 20 3 27 0 7 2 18 4 26 2 7 4 17 5 21 2 9 12 42 16 48 2 6 1 11-3 12-4 2-34 2-38 0z"/>
+          </g>
+          <g class="sig-lettre" data-lettre="D" data-centre="2200.5 367">
+            <path fill-rule="evenodd" transform="translate(55 -134)" d="M1904 779c-5-3-6-5-3-33 3-33 3-452 1-482-3-31-3-37 3-40 4-2 266-1 281 1 65 9 114 38 154 93 7 9 28 50 30 59 2 4 4 11 6 16 1 5 3 12 4 16 1 5 3 12 4 17 8 30 9 108 1 140-2 8-4 18-5 23-1 5-2 11-3 13-1 3-4 10-6 17-9 25-27 59-38 73-22 28-52 55-71 64-21 11-40 17-64 21-14 3-288 4-294 2zM2129 766c25-4 35-6 43-10 4-1 10-4 15-6 9-4 32-19 45-30 21-19 52-70 57-94 1-2 3-9 5-15 3-7 5-15 5-19 1-3 3-16 5-27 9-45 4-130-9-171-1-4-3-11-4-15-3-12-22-51-30-61-39-52-75-73-146-84-18-2-117-2-121 0-7 6-7-13-7 267-1 278-2 262 6 266 7 3 108 3 136-1z"/>
+          </g>
+          <g class="sig-lettre" data-lettre="E" data-centre="2853.5 367.5">
+            <path fill-rule="evenodd" transform="translate(59 -134)" d="M2762 778c-85-9-167-64-209-140-11-21-21-42-23-51 0-3-2-11-5-18-4-12-4-14-7-58-1-11 0-25 3-57 2-15 17-62 25-76 17-30 30-49 39-56 3-2 11-11 18-19 7-8 15-17 17-18 12-9 37-25 48-31 7-3 16-7 20-9 3-2 11-5 16-6 6-1 14-4 18-5 26-9 79-12 121-8 13 2 32 3 44 4 12 1 31 2 42 4 48 6 100 4 125-4 13-4 18 3 12 16-1 2-4 9-6 16-16 52-28 61-87 59-25-1-40-3-65-7-11-1-26-3-34-4-8-1-22-3-32-4-10-2-25-4-34-5-18-2-22-3-49-7-92-15-153 0-172 41-13 28-18 61-11 82 2 6 4 14 5 18 5 21 39 50 63 55 4 1 12 3 17 4 13 4 56 4 76 0 7-2 18-3 24-4 7-1 17-3 23-5 6-1 15-4 20-5 12-3 31-8 49-15 7-3 14-5 15-5 1 0 8-2 15-5 37-12 55-5 80 33 18 27 17 29-5 32-10 1-25 5-51 14-6 2-16 5-21 6-5 2-13 4-18 6-5 1-14 4-21 6-7 1-17 4-23 5-97 25-176 4-226-60-18-23-25-13-13 17 2 5 5 14 7 20 9 29 31 64 59 95 8 8 34 30 43 36 65 41 128 56 196 45 31-4 67-19 89-34 24-18 28-22 42-39 15-16 18-21 30-44 15-25 21-23 11 5-6 16-19 41-32 59-35 50-78 84-136 106-7 3-17 6-22 7-4 1-13 3-20 4-22 6-57 7-90 4z"/>
+          </g>
+          <g class="sig-lettre" data-lettre="A" data-centre="3545 380">
+            <path fill-rule="evenodd" transform="translate(64 -124)" d="M3280 779c-54-8-87-77-66-135 1-4 4-11 5-16 3-12 11-32 24-56 15-30 23-44 78-125 25-39 34-52 59-96 13-22 30-54 30-57 0 0 2-4 4-7 3-3 5-8 6-10 2-10 8-17 9-10 0 6-1 10-4 17-2 4-4 9-4 11-3 14-39 80-83 154-30 50-31 53-49 85-43 80-55 146-28 167 30 24 78-7 177-115 58-64 78-69 123-28 19 17 25 15 16-6-3-7-11-27-17-41-9-22-11-28-15-36-2-5-5-12-7-16-2-4-4-11-6-16-2-4-5-11-7-15-4-9-6-15-15-37-3-6-6-15-8-20-2-4-4-10-6-13-1-4-4-10-6-15-2-5-6-15-9-22-4-8-9-19-11-26-16-38-23-49-31-46-6 2-7 0-7-9 0-17 3-18 50-18 48 0 48 0 58 26 2 5 6 15 9 23 4 7 8 17 9 21 2 4 5 12 8 17 2 5 4 10 4 11 0 1 2 6 5 12 3 6 5 12 6 14 0 2 2 6 4 9 1 4 4 10 5 14 2 4 6 14 9 22 4 7 8 18 10 23 3 6 7 17 11 26 4 9 8 19 10 24 1 4 4 10 5 12 1 3 4 9 5 13 6 13 14 33 15 35 1 2 3 8 6 13 4 11 8 20 20 49 3 7 7 17 9 22 8 19 14 34 16 38 1 3 3 8 5 12 10 24 14 35 18 44 7 15 23 48 29 58 11 20 11 20-40 20-51 0-46 4-68-52-1-4-4-11-5-14-2-3-4-9-6-13-1-3-3-9-4-11-1-2-4-9-7-15-2-6-6-15-8-20-5-13-16-37-20-48-9-24-17-33-22-28-2 2-8 5-18 8-30 10-51 26-115 95-79 84-113 104-165 97z"/>
+          </g>
+          <g class="sig-lettre" data-lettre="U" data-centre="4059.5 367.5">
+            <path fill-rule="evenodd" transform="translate(-60 -133)" d="M4052 779c-63-6-115-34-131-72-1-4-4-10-6-14-10-21-11-27-11-229-1-156-1-184-3-206-3-38-6-36 44-36 51 0 47-3 43 46-3 36-3 399 0 420 6 46 24 69 62 79 27 7 89-3 124-21 3-2 13-7 22-12 26-13 50-29 54-37 3-9 2-426-2-454-3-20-3-21 46-21 49 0 48 0 44 30-4 36-4 53-4 249 0 197 0 210 4 251 4 30 6 28-46 28-44 0-49-1-47-11 5-22 4-31-3-31-4-1-7 1-35 13-8 3-18 7-24 8-5 2-14 5-19 6-5 2-15 5-22 6-8 1-18 3-24 4-18 4-46 6-66 4z"/>
+          </g>
+          <g class="sig-trait" transform="translate(974.5 366.5)">
+            <path transform="translate(-1006 -512.5)" d="M987 851c-8-1-43-17-48-21-3-2-8-5-11-7-4-2-11-7-15-11-5-4-14-10-19-14-29-16-42-25-54-35-5-4-14-12-20-18-7-5-14-13-16-16-3-4-9-12-13-17-19-23-48-86-50-111-1-4-2-14-3-22-5-37-1-87 10-122 8-24 9-31 8-54-2-36-1-47 8-64 10-20 15-40 17-66 3-34 13-52 41-73 4-3 10-8 14-11 16-15 33-18 61-13 7 2 21 3 29 4 19 2 26 3 48 12 9 3 19 7 22 8 69 26 61 95-12 101-19 2-21 3-33 21-8 12-11 20-14 36-3 15-12 58-13 63-1 3-2 19-3 37-1 18-3 38-3 44-4 36-5 44-5 65 0 16 1 26 2 34 1 7 3 21 4 33 2 24 2 24 17 52 15 30 20 34 45 32 12 0 14 0 21-4 27-14 52-30 66-42 5-4 12-10 16-14 17-13 47-44 58-59 3-4 7-10 10-13 3-4 8-11 12-16 3-5 8-12 10-15 14-19 24-43 27-64 5-34 9-42 26-47 16-4 24 1 39 28 12 21 13 25 13 42 0 21 0 21-27 63-4 5-9 15-13 21-3 6-8 14-11 18-3 4-7 10-9 14-3 4-6 9-9 12-3 4-7 12-10 18-4 8-8 15-12 19-4 4-8 9-9 12-2 3-5 8-8 11-2 2-8 10-13 17-13 20-28 39-40 53-6 7-13 14-16 17-2 3-7 8-12 11-4 3-9 7-11 10-2 2-9 7-15 11-6 5-13 9-15 11-15 11-49 22-62 19z"/>
+          </g>
+        </svg>
       </div>
       <div class="foot-end"><span>© RONDEAU</span><span>France / EUR €</span></div>
     </footer>

@@ -194,9 +194,11 @@ function home() {
      ? `<section class="categories section">
  <h2>Par catégorie</h2><div class="cat-list">${CATEGORIES.map((c) => {
    const products = ARTICLES.filter((a) => a.categorie === c.name);
-   return products.length
-     ? `<a href="#${routeCat(c)}"><div class="cat-img">${picture(products.at(-1))}</div><h3>${escapeText(c.name)}</h3></a>`
-     : "";
+   if (!products.length) return "";
+   const cover = products.slice().reverse().find(a => a.photos.length) || products.at(-1);
+   // Les galeries de démo proposent aussi une photo portée. Conserver l’ordre du catalogue réel.
+   const worn = cover.photos.findIndex(path => /^images\/photos\/[\w-]+-porte\.webp$/.test(path));
+   return `<a href="#${routeCat(c)}"><div class="cat-img" aria-hidden="true">${picture(cover, Math.max(worn, 0))}</div><h3>${escapeText(c.name)}</h3></a>`;
  }).join("")}</div></section>`
      : ""
  }

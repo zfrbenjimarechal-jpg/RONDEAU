@@ -40,6 +40,7 @@ const actions = {
   settings: "Paramètres",
 };
 const paths = {
+  documents: "M5 2h9l5 5v15H5z M14 2v6h5 M8 12h8 M8 16h8",
   scene: "M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5m-9 5v10",
   atelier: "M3 19l1-5L16 2l6 6-12 12-7 1Z M13 5l6 6 M4 14l6 6",
   ventes: "M4 20V9 M11 20V4 M18 20V13",
@@ -121,6 +122,7 @@ const labels = {
   livraison: "Livraison",
   equipe: "Équipe",
   activite: "Historique",
+  documents: "Documents",
   parametres: "Paramètres",
 };
 let state,
@@ -241,7 +243,7 @@ function render() {
     (k) =>
       !(
         (state.role !== "owner" && ["equipe", "parametres"].includes(k)) ||
-        (state.role === "stock" && !["accueil", "stocks", "activite"].includes(k))
+        (state.role === "stock" && !["accueil", "stocks", "activite", "documents"].includes(k))
       ),
   );
   section = available.includes(location.hash.slice(1).split("?")[0])
@@ -266,6 +268,7 @@ function render() {
   document.title = labels[section] + " — RONDEAU";
   document.body.classList.remove("menu");
   const pages = {
+    documents: () => DocumentsRondeau.page(available),
     accueil: overview,
     produits: () => listing(false),
     stocks: () => listing(true),
@@ -288,6 +291,7 @@ function render() {
   Immersion.stop();
   if(section!=="atelier")Atelier.pause();
   view.innerHTML = pages[section]();
+  if (section === "documents") DocumentsRondeau.mount(view);
   if(section==="scene")SceneAdmin.mount();
   if (section === "atelier") Atelier.mount();
   adminV2.mount();
@@ -302,6 +306,7 @@ function render() {
     window.scrollTo(0, 0);
   }
 }
+
 function activity(events) {
   if (!events.length)
     return empty("Pas encore d’activité", "Les prochains changements apparaîtront ici.", "activite");

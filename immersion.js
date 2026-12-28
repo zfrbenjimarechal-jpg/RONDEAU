@@ -98,9 +98,9 @@ const Immersion = (() => {
       );
     return '<img class="rn-photo" src="images/wordmark.webp" alt="RONDEAU">';
   }
-  function viewer(image, desc) {
+  function viewer(image, desc, hero = false) {
     return `<div class="rn-view"><div class="rn-stage" role="group" aria-label="${safe(desc)}. Flèches gauche et droite pour tourner, plus ou moins pour zoomer."><div class="rn-poster">${image}</div></div>
- <div class="rn-tools"><button type="button" data-spin aria-label="Mettre en pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/><path d="M7 4L20 12 7 20Z"/></svg></button><button type="button" data-flip title="Retourner le tee-shirt" aria-label="Retourner le tee-shirt">180°</button><button type="button" data-minus aria-label="Dézoomer">−</button><button type="button" data-plus aria-label="Zoomer">+</button></div>
+ ${hero ? "" : `<div class="rn-tools"><button type="button" data-spin aria-label="Mettre en pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/><path d="M7 4L20 12 7 20Z"/></svg></button><button type="button" data-flip title="Retourner le tee-shirt" aria-label="Retourner le tee-shirt">180°</button><button type="button" data-minus aria-label="Dézoomer">−</button><button type="button" data-plus aria-label="Zoomer">+</button></div>`}
  <span class="rn-status" role="status">Chargement 3D…</span></div>`;
   }
   function stop() {
@@ -149,6 +149,15 @@ const Immersion = (() => {
       new URLSearchParams(location.search).has("sans3d")
     )
       return failed();
+    // Le bandeau seul reprend sa rotation après le geste, sans déplacer la caméra.
+    if (root.closest(".rn-hero")) {
+      const stage = root.querySelector(".rn-stage");
+      let fin = -Infinity;
+      const reprise = () => { fin = performance.now(); };
+      for (const type of ["pointerup", "pointercancel", "lostpointercapture", "keydown", "dblclick"])
+        stage.addEventListener(type, reprise, { signal });
+      m = { ...m, vitesseAccueil: now => Math.max(0, Math.min(1, (now - fin - 450) / 550)) };
+    }
     const timeout = setTimeout(failed, 15000);
     signal.addEventListener("abort", () => clearTimeout(timeout), {
       once: true,
@@ -159,11 +168,11 @@ const Immersion = (() => {
       if (m.custom && !extra?.front && !extra?.back)
         throw Error("Motif absent");
       if (extra?.studio) {
-        const { montrer } = await import("./images/scene/studio.js");
+        const { montrer } = await import("./images/scene/studio.js?accueil");
         if (!signal.aborted) await montrer(root, m, extra, signal, failed);
         return;
       }
-      const module = await import("./images/scene/lecteur.js");
+      const module = await import("./images/scene/lecteur.js?accueil");
       if (signal.aborted) return;
       await module.play(
         root,
@@ -244,7 +253,7 @@ const Immersion = (() => {
     return `<section class="rn-hero" aria-label="Collection Rondeau">
  <h1 class="rn-word" ${title.toUpperCase() !== "RONDEAU" ? "data-custom" : ""}>${safe(title)}</h1>
  <div class="rn-meta"><span>${safe(SITE.subtitle || "Collection de tee-shirts")}</span><span>${a ? index(choices.indexOf(a) + 1) + " / " + index(choices.length) : "RONDEAU"}</span></div>
- ${a ? viewer(poster(a, config(a.id)), a.nom) : editorial() ? viewer('<img src="images/3d/x3-dos.webp" alt="Visuel de marque RONDEAU">', "Visuel de marque RONDEAU") : '<div class="rn-flat"><img src="images/wordmark.webp" alt=""></div>'}
+ ${a ? viewer(poster(a, config(a.id)), a.nom, true) : editorial() ? viewer('<img src="images/3d/x3-dos.webp" alt="Visuel de marque RONDEAU">', "Visuel de marque RONDEAU", true) : '<div class="rn-flat"><img src="images/wordmark.webp" alt=""></div>'}
  <div class="rn-bottom"><div class="rn-selected">${tags}${a ? `<a href="${productHash(a)}">${safe(a.nom)} <span>↗</span></a>` : ""}</div>
  <a class="rn-shop" href="#${target ? routeCollection(target) : "catalogue"}">${safe(SITE.button || "Découvrir la collection")} <span>↗</span></a></div>
  </section>`;

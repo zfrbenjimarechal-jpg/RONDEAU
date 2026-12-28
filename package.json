@@ -1,0 +1,18 @@
+{
+  "name": "rondeau-v2",
+  "version": "2.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node tests/base.mjs && node tests/interface.mjs && node tests/controle.mjs && deno test --no-lock --no-config tests/stripe.ts && deno check --no-lock --no-config supabase/functions/checkout/index.ts supabase/functions/notifications/index.ts supabase/functions/stripe-events/index.ts",
+    "export": "node outils/preparer.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "jsdom": "31.3.0",
+    "@napi-rs/canvas": "1.2.1",
+    "deno": "2.9.10"
+  }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Modèle hors ligne à régénérer avec outils/seo.mjs après validation du domaine. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>https://example.invalid/</loc></url>
+<url><loc>https://example.invalid/informations.html</loc></url>
+</urlset>

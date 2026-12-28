@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Aide, livraisons, retours, contact et informations sur la boutique RONDEAU."
+    />
+    <title>Informations et contact — RONDEAU</title>
+    <link rel="icon" href="images/logo.webp" />
+    <link rel="stylesheet" href="style.css?v=2.0" />
+    <link rel="stylesheet" href="v2.css?v=2.0" />
+    <script defer src="vendor/supabase-2.90.1.js"></script>
+    <script defer src="supabase.js?v=2.0"></script>
+    <script defer src="configuration.js"></script>
+    <script defer src="client.js"></script>
+    <script defer src="infos.js"></script>
+  </head>
+  <body>
+    <header class="rbar">
+      <a href="index.html"><img src="images/wordmark.webp" alt="RONDEAU" /></a
+      ><a href="compte.html">Mon compte ↗</a>
+    </header>
+    <main class="r2 legal">
+      <h1>Informations</h1>
+      <p>
+        Version de travail · documents à compléter et à faire valider avant toute vente. La boutique est en
+        mode test.
+      </p>
+      <nav class="rrow">
+        <a href="#faq">FAQ</a><a href="#contact">Contact</a><a href="#livraison">Livraison</a
+        ><a href="#retour">Retours</a><a href="#mentions">Mentions légales</a><a href="#cgv">CGV</a
+        ><a href="#confidentialite">Confidentialité</a>
+      </nav>
+      <section id="faq">
+        <h2>Questions fréquentes</h2>
+        <details>
+          <summary>Comment choisir ma taille ?</summary>
+          <p>
+            Ouvrez le guide de la fiche produit et saisissez vos mesures en centimètres. Les estimations sont
+            indicatives.
+          </p>
+        </details>
+        <details>
+          <summary>Où suivre une commande ?</summary>
+          <p>
+            Ouvrez <a href="compte.html">Mon compte</a> puis le détail de la commande. Le numéro de suivi
+            apparaît après expédition.
+          </p>
+        </details>
+        <details>
+          <summary>Comment retrouver une taille épuisée ?</summary>
+          <p>
+            Sélectionnez la couleur, puis « M’avertir ». Votre accord porte sur une alerte. Gérez-la dans
+            votre compte.
+          </p>
+        </details>
+      </section>
+      <section id="contact">
+        <h2>Contact</h2>
+        <p id="email">[Adresse e-mail de contact à renseigner dans l’administration]</p>
+        <p id="address"></p>
+        <p>
+          Pour une demande de suivi, précisez uniquement la référence de commande. Ne transmettez aucun mot de
+          passe ni numéro de carte.
+        </p>
+      </section>
+      <section id="livraison">
+        <h2>Politique de livraison</h2>
+        <p id="zones">[Zones desservies, modes, frais et délais à confirmer]</p>
+        <p>
+          Les tarifs visibles au récapitulatif dépendent de la zone sélectionnée et du panier après réduction.
+          [Délais de préparation, transporteurs, livraison impossible et procédure de réclamation à
+          compléter.]
+        </p>
+      </section>
+      <section id="retour">
+        <h2>Retours et remboursements</h2>
+        <p>
+          [Indiquer les conditions et délais de rétractation applicables, le formulaire, les exceptions
+          éventuelles, l’adresse de retour, la prise en charge des frais et les modalités et délais de
+          remboursement.]
+        </p>
+        <p>
+          Modèle à compléter pour notifier un retour au vendeur [nom et coordonnées] — Je vous informe de ma
+          rétractation concernant [article], commandé le [date] et reçu le [date]. Nom, adresse, date et
+          signature si envoi papier [à compléter].
+        </p>
+      </section>
+      <section id="mentions">
+        <h2>Mentions légales</h2>
+        <p>
+          RONDEAU · Éditeur [nom ou raison sociale, forme, capital, adresse, e-mail, téléphone,
+          immatriculation, numéro de TVA le cas échéant]. Responsable de publication [nom]. Hébergement
+          [identité, adresse et téléphone]. Propriété des contenus [titulaires des droits et conditions
+          d’utilisation].
+        </p>
+      </section>
+      <section id="cgv">
+        <h2>Conditions générales de vente</h2>
+        <p>
+          [Vendeur, acheteurs concernés, territoire, date et version.] Chaque fiche présente les
+          caractéristiques disponibles, les tailles, les coloris et un prix en euros. [Fiscalité, taxes et
+          frais à préciser.]
+        </p>
+        <p>
+          Le parcours de test permet de modifier le panier, corriger l’adresse et vérifier le total avant la
+          redirection vers Stripe Test. Aucune vente réelle n’est conclue.
+        </p>
+        <p>
+          [Compléter les étapes de validation contractuelle, l’acceptation, l’archivage, le paiement, les
+          indisponibilités, la livraison et le transfert des risques.]
+        </p>
+        <p>
+          [Ajouter les garanties légales applicables, les recours, les modalités du service après-vente, la
+          médiation, le règlement des litiges et le droit applicable.] Voir également
+          <a href="#retour">Retours</a>.
+        </p>
+      </section>
+      <section id="confidentialite">
+        <h2>Politique de confidentialité</h2>
+        <p>
+          Responsable [identité et contact]. Les données de compte, d’adresse, de commande, de favoris et de
+          suivi servent au fonctionnement de la boutique. Supabase assure l’authentification, les fichiers et
+          la base. Stripe Test gère la saisie des informations de paiement. [Compléter les prestataires
+          activés, les destinataires, les lieux de traitement et les garanties de transfert.]
+        </p>
+        <p>
+          Le panier et les favoris visiteurs sont locaux. Les favoris d’un compte sont synchronisés. Le
+          navigateur conserve aussi les données nécessaires à la connexion et votre choix de confidentialité.
+          Sur accord, les derniers articles consultés restent sur l’appareil, et un compteur facultatif de
+          pages vues par jour peut être activé. Aucun identifiant n’est enregistré dans ce compteur. Les
+          journaux techniques de l’hébergeur sont distincts.
+        </p>
+        <p>
+          Les alertes de lancement et de stock sont facultatives et révocables. Le consentement aux actualités
+          se règle séparément dans votre profil.
+        </p>
+        <button class="plain" data-consent>Modifier mes choix</button>
+        <p>
+          [Préciser les bases juridiques par finalité, les durées, l’exercice des droits, la portabilité, les
+          coordonnées du délégué si applicable et le recours auprès de la CNIL.] Vous pouvez demander la
+          suppression depuis votre compte ou écrire au <a href="#contact">contact</a>. La demande sera
+          examinée par l’équipe.
+        </p>
+      </section>
+      <a href="index.html" class="btn">Retour à la boutique</a>
+    </main>
+  </body>
+</html>

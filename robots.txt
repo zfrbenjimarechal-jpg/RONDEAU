@@ -1,0 +1,3 @@
+User-agent: *
+Disallow: /
+# Mode test. Définir les règles de lancement et le sitemap après accord.

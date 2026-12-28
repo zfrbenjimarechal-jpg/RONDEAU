@@ -49,6 +49,17 @@ function load(key) {
     return [];
   }
 }
+const seoQuery = new URLSearchParams(location.search);
+if (!location.hash) {
+  for (const [key, prefix] of [
+    ["article", "article/"],
+    ["collection", "collection-"],
+  ]) {
+    const id = seoQuery.get(key);
+    if (/^[a-f0-9-]{36}$/i.test(id || ""))
+      history.replaceState(null, "", location.pathname + "#" + prefix + id);
+  }
+}
 let cart = [],
   favorites = [],
   code = "",
@@ -65,7 +76,7 @@ function restoreCart() {
     if (match) match.qty = qty;
     else cart.push({ id: l.id, colorId: a.colorId, size: l.size, qty });
   }
-  favorites = unique(load("favoris").filter((id) => item(id)));
+  favorites = Vitrine.cloud() ? Vitrine.likes() : unique(load("favoris").filter((id) => item(id)));
 }
 let alertTimer;
 function notify(msg) {
@@ -79,7 +90,7 @@ function refresh(save = false) {
   if (save) {
     try {
       localStorage.setItem("rondeau.v1.panier", JSON.stringify(cart));
-      localStorage.setItem("rondeau.v1.favoris", JSON.stringify(favorites));
+      if (!Vitrine.cloud()) localStorage.setItem("rondeau.v1.favoris", JSON.stringify(favorites));
     } catch {
       notify("Enregistrement limité à cette page.");
     }
@@ -104,7 +115,7 @@ function picture(a, idx = 0) {
   return `<img src="images/logo.webp" ${a.photos[idx] ? `data-asset="${escapeText(a.photos[idx])}"` : ""} alt="${escapeText(a.nom)} — ${escapeText(a.couleur)}" loading="lazy">`;
 }
 const showPrice = (a) => (a.prix < a.initial ? `<s>${money(a.initial)}</s> ${money(a.prix)}` : money(a.prix));
-const net = (a) => Math.min(a.prix, discounted(a.initial, percent));
+const net = (a) => Math.min(a.prix, discounted(a.initial, Math.max(0, percent)));
 function swatches(a, compact = false) {
   const action = compact ? "cardTone" : "chooseTone";
   return `<div class="swatches ${compact ? "compact" : ""}" role="group" aria-label="Couleurs de ${escapeText(a.nom)}">${a.colors.map((c) => `<button type="button" class="swatch" data-action="${action}" data-id="${a.id}" data-tone="${c.colorId}" title="${escapeText(c.couleur)}${c.tailles.length ? "" : " · Épuisé"}" aria-label="${escapeText(c.couleur)}${c.tailles.length ? "" : " · Épuisé"}" aria-pressed="${a.colorId === c.colorId}"><span style="--ink-swatch:${c.hex}"></span></button>`).join("")}</div>`;
@@ -141,7 +152,9 @@ function rail(products, title, route = "catalogue") {
 }
 let sections = {};
 const banner = (k) =>
-  SITE[k] ? `<img class="shop-banner" data-asset="${escapeText(SITE[k])}" alt="" src="images/logo.webp">` : "";
+  SITE[k]
+    ? `<img class="shop-banner" data-asset="${escapeText(SITE[k])}" alt="" src="images/logo.webp">`
+    : "";
 function editionLink(c, number, detail = false) {
   const first = c.items.map(item).find((x) => x?.photos?.length);
   const path = c.cover || first?.photos[0];
@@ -151,7 +164,7 @@ function editionLink(c, number, detail = false) {
   const tone = c.signature === "games" ? "dark-edition" : "light-edition";
   return `<${tag} class="edition ${tone} ${detail ? "edition-lead" : ""}" ${detail ? "" : `href="#${routeCollection(c)}"`}>
  <div class="edition-copy">
- <span class="kicker">Collection ${String(number).padStart(2, "0")}</span>
+ <span class="kicker">${c.limited ? "Édition limitée" : "Collection"} ${String(number).padStart(2, "0")}</span>
  <${label}>${title}</${label}>
  ${c.description ? `<p>${escapeText(c.description)}</p>` : ""}
  ${detail ? "" : `<span class="edition-action">Découvrir ${icon("right")}</span>`}</div>
@@ -188,7 +201,7 @@ function home() {
  }).join("")}</div></section>`
      : ""
  }
- ${banner("banner2")}`;
+ ${Vitrine.recent()}${banner("banner2")}`;
 }
 function navigation() {
   document.body.classList.toggle("watermark", SITE.watermark !== false);
@@ -198,7 +211,7 @@ function navigation() {
     .map((c) => `<a href="#${routeCat(c)}">${escapeText(c.name)}</a>`)
     .join("");
   $(".desktop").innerHTML =
-    `<a href="#catalogue">Catalogue</a>${links || cats}<a href="#nouveautes">Nouveautés</a><button type="button" data-action="menu">Plus ${icon("down")}</button>`;
+    `<a href="#catalogue">Catalogue</a>${links || cats}<a class="rn-news" href="#nouveautes">Nouveautés</a><a href="#sorties">Drops</a><button type="button" data-action="menu">Plus ${icon("down")}</button>`;
   $("#mobile-collections")?.remove();
   if (links)
     $("#entete").insertAdjacentHTML(
@@ -261,9 +274,10 @@ function shipping() {
   return escapeText(
     [
       SITE.shipping,
-      SITE.shippingCost ? "Livraison " + money(Number(SITE.shippingCost)) : "",
-      SITE.freeFrom ? "Offerte dès " + money(Number(SITE.freeFrom)) : "",
-      "La prise de commande et le paiement ne sont pas encore disponibles.",
+      Vitrine.shippingText(),
+      !Vitrine.shippingText() && SITE.shippingCost ? "Livraison " + money(Number(SITE.shippingCost)) : "",
+      !Vitrine.shippingText() && SITE.freeFrom ? "Offerte dès " + money(Number(SITE.freeFrom)) : "",
+      "Simulation uniquement. Aucun paiement réel.",
     ]
       .filter(Boolean)
       .join(" · "),
@@ -274,14 +288,19 @@ let page = "accueil",
   currentId = "",
   selected = "",
   photoIndex = 0;
-const sortNames = { default: "Sélection", low: "Prix croissant", high: "Prix décroissant", new: "Nouveautés" };
+const sortNames = {
+  default: "Sélection",
+  low: "Prix croissant",
+  high: "Prix décroissant",
+  new: "Nouveautés",
+};
 function matches(a, term) {
   const full = clean(
     [a.nom, ...a.colors.map((c) => c.couleur), a.categorie, a.matiere, a.description, a.id].join(" "),
   );
   return clean(term)
     .split(/\s+/)
-    .every((t) => full.includes(t));
+    .every((t) => full.includes(t) || Vitrine.fuzzy(full, t));
 }
 // Lorsqu’une recherche nomme une couleur, présenter sa photo dès la liste.
 function matchingTone(colors, term) {
@@ -331,6 +350,7 @@ function readOptions(params) {
     cat: params.getAll("cat"),
     color: params.getAll("color"),
     size: params.getAll("size"),
+    dispo: params.get("dispo") === "1",
     price: params.get("price") || "",
     sort: params.get("sort") || "default",
   };
@@ -340,6 +360,7 @@ function changeOptions(o) {
   const params = new URLSearchParams();
   if (page === "recherche") params.set("q", query);
   for (const key of ["cat", "color", "size"]) o[key].forEach((v) => params.append(key, v));
+  if (o.dispo) params.set("dispo", "1");
   if (o.price) params.set("price", o.price);
   if (o.sort !== "default") params.set("sort", o.sort);
   go(page + (params.size ? "?" + params.toString() : ""));
@@ -361,10 +382,16 @@ function listing() {
           `<button data-action="removeFilter" data-key="${key}" data-index="${i}">${key === "price" ? "Jusqu’à " + money(Number(v)) : escapeText(v)} ${icon("close")}</button>`,
       ),
   );
+  if (options.dispo)
+    chips.push(`<button data-action="removeFilter" data-key="dispo">En stock ${icon("close")}</button>`);
   let content = `<div class="grid">${filtered.map(card).join("")}</div>`;
   if (!filtered.length) {
     if (!list.length && page === "favoris")
-      content = empty("Aucun favori", "Utilise le cœur sur une fiche pour retrouver tes articles ici.", shopLink);
+      content = empty(
+        "Aucun favori",
+        "Utilise le cœur sur une fiche pour retrouver tes articles ici.",
+        shopLink,
+      );
     else if (!list.length && page === "recherche")
       content = empty(
         "Aucun résultat",
@@ -425,6 +452,7 @@ function sizesMarkup(a) {
  <div class="row size-title"><strong>Taille</strong>${a.offered[0] !== "Unique" ? '<button class="under" data-action="guide">Guide des tailles</button>' : ""}</div>
  <div class="sizes" role="group" aria-label="Choisir la taille">${a.offered.map((s) => `<button type="button" aria-pressed="${selected === s}" data-action="size" data-size="${escapeText(s)}" ${a.stock[s] > 0 ? "" : 'disabled aria-label="' + escapeText(s) + ' en rupture"'}>${escapeText(s)}</button>`).join("")}</div>
  ${sold.length ? `<p class="sold-sizes">En rupture · ${sold.map(escapeText).join(", ")}</p>` : ""}
+ ${sold.map((s) => `<button class="under rn-alert" data-alert="${a.colorId}" data-size="${escapeText(s)}">M’avertir · ${escapeText(s)}</button>`).join("")}
  <p id="sizeError" role="alert"></p>
  <div class="row buy"><button class="btn" data-action="add" ${a.tailles.length ? "" : "disabled"}>${a.tailles.length ? "Ajouter au panier" : "Rupture de stock"}</button>${heart(a)}</div>`;
 }
@@ -440,6 +468,7 @@ function changeColor(id) {
   $(".gallery").innerHTML = galleryView(a);
   $("#choice").innerHTML = sizesMarkup(a);
   history.replaceState(null, "", productHash(a));
+  Vitrine.seo(a);
   refresh();
   $("#choice [aria-pressed=true].swatch")?.focus({ preventScroll: true });
 }
@@ -516,7 +545,9 @@ function product(a) {
   const cat = routeCat(CATEGORIES.find((c) => c.name === a.categorie));
   selected = defaultSize(a);
   photoIndex = 0;
-  const recs = ARTICLES.filter((p) => p.id !== a.id).slice(0, 4);
+  const recs = ARTICLES.filter((p) => p.id !== a.id)
+    .sort((x, y) => Number(y.categorie === a.categorie) - Number(x.categorie === a.categorie))
+    .slice(0, 4);
   return `<section class="section product">
     <nav class="crumb"><a href="#catalogue">Boutique</a> / <a href="#${cat}">${escapeText(a.categorie)}</a></nav>
     <div class="product-main">
@@ -528,7 +559,7 @@ function product(a) {
         <details><summary>Composition et entretien</summary><p>${escapeText([a.matiere, a.entretien].filter(Boolean).join(" · ") || "Informations à venir.")}</p></details>
         <details><summary>Livraison et retours</summary><p>${shipping()}</p></details>
       </div>
-    </div></section>${rail(recs, "À découvrir aussi")}`;
+    </div></section>${rail(recs, "À découvrir aussi")}${Vitrine.recent(a.id)}`;
 }
 
 function openPanel(title, html, footer = "", type = "") {
@@ -542,7 +573,7 @@ function openPanel(title, html, footer = "", type = "") {
 function menu() {
   openPanel(
     "Menu",
-    `<div class="menu-links">${[["accueil", "Accueil"], ...Object.entries(sections).filter(([id]) => id !== "recherche")].map(([key, title]) => `<a href="#${key}">${escapeText(title)} ${icon("right")}</a>`).join("")}</div>`,
+    `<div class="menu-links">${[["accueil", "Accueil"], ["sorties", "Prochaines sorties"], ...Object.entries(sections).filter(([id]) => id !== "recherche")].map(([key, title]) => `<a href="#${key}">${escapeText(title)} ${icon("right")}</a>`).join("")}</div>`,
   );
 }
 function mini(a) {
@@ -583,7 +614,7 @@ function filters() {
   }
   openPanel(
     "Filtres",
-    `<form id="options">
+    `<form id="options"><fieldset><legend>Disponibilité</legend><div class="checks"><label><input type="checkbox" name="dispo" value="1" ${options.dispo ? "checked" : ""}><span>En stock</span></label></div></fieldset>
     ${group("Catégorie", "cat", unique(list.map((a) => a.categorie)))}
     ${group("Taille", "size", sizes)}
     ${group("Couleur", "color", unique(list.flatMap((a) => a.colors.map((c) => c.couleur))))}
@@ -643,11 +674,12 @@ function showCart(added = false, review = false, feedback = "") {
       lines +
       form +
       (code
-        ? `<p>${escapeText(code)} · ${percent} % sur le prix initial si plus avantageux. <button data-action="uncode" class="under">Retirer</button></p>`
+        ? `<p>${escapeText(code)} · ${percent < 0 ? "Code à valider avec la livraison." : percent + " % sur le prix initial si plus avantageux."} <button data-action="uncode" class="under">Retirer</button></p>`
         : ""),
     `<div class="row amount"><strong>Sous-total</strong><strong>${money(sum)}</strong></div>
-    ${review && SITE.shippingCost ? `<div class="row"><span>Livraison</span><span>${money(shippingAmount)}</span></div><div class="row"><b>Total estimé</b><b>${money(sum + shippingAmount)}</b></div>` : ""}
-    <p class="meta">${review ? shipping() : "Paiement indisponible pour le moment."}</p>
+    ${review && !Vitrine.shippingText() && SITE.shippingCost ? `<div class="row"><span>Livraison</span><span>${money(shippingAmount)}</span></div><div class="row"><b>Total estimé</b><b>${money(sum + shippingAmount)}</b></div>` : ""}
+    <p class="meta">${review ? shipping() : "Adresse et remises vérifiées à l’étape suivante."}</p>
+    ${review ? `<a class="btn" href="compte.html?panier=1&code=${encodeURIComponent(code)}">Livraison et total · test</a>` : ""}
     <button class="btn" data-action="${review ? "cart" : "review"}">${review ? "Modifier le panier" : "Voir le récapitulatif"}</button>
     <button class="under" data-action="close">Continuer mes achats</button>`,
   );
@@ -658,7 +690,15 @@ async function coupon(text, review = false) {
     percent = Number(result) || 0;
     code = percent ? text : "";
     if (panel.open)
-      showCart(false, review && !!percent, percent ? "Code appliqué." : "Code inconnu, désactivé ou expiré.");
+      showCart(
+        false,
+        review && !!percent,
+        percent < 0
+          ? "Code reçu. Validation au récapitulatif de livraison."
+          : percent
+            ? "Code appliqué."
+            : "Code inconnu, désactivé ou expiré.",
+      );
   } catch {
     percent = 0;
     code = "";
@@ -744,6 +784,10 @@ function render(keep = false) {
     title = item(id).nom;
   } else if (page === "article") {
     main.innerHTML = empty("Article indisponible", "Cet article ne figure pas au catalogue.", shopLink);
+  } else if (page === "sorties") {
+    title = "Prochaines sorties";
+    main.innerHTML = Vitrine.upcoming();
+    Vitrine.tick();
   } else if (Object.hasOwn(sections, page)) {
     title = sections[page];
     main.innerHTML = listing();
@@ -751,6 +795,8 @@ function render(keep = false) {
     page = "accueil";
     main.innerHTML = home();
   }
+  Vitrine.seo(page === "article" ? chosen() : null);
+  if (!keep) Client.count();
   document.title = (SITE.store || "RONDEAU") + " — " + title;
   $$("header nav a").forEach((a) =>
     a.hash === "#" + page ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"),
@@ -802,6 +848,7 @@ document.addEventListener("click", (e) => {
       break;
     case "guide":
       guide();
+      Vitrine.guide();
       break;
     case "info":
       openPanel("Commandes et livraison", `<div class="prose"><p>${shipping()}</p></div>`);
@@ -809,7 +856,7 @@ document.addEventListener("click", (e) => {
     case "data":
       openPanel(
         "Mes données",
-        '<div class="prose"><p>Ton panier et tes favoris restent dans ce navigateur lorsque le stockage local est disponible.</p><p>Tu peux les effacer sur cet appareil.</p></div>',
+        '<div class="prose"><p>Ton panier reste sur cet appareil. Si tu es connecté, tes favoris sont synchronisés avec ton compte. Cette action efface aussi les favoris du compte et l’historique local.</p></div>',
         '<button class="btn" data-action="clearData">Effacer mon panier et mes favoris</button>',
       );
       break;
@@ -818,6 +865,8 @@ document.addEventListener("click", (e) => {
       percent = 0;
       cart = [];
       favorites = [];
+      Vitrine.favorite(null);
+      Client.local("recent", null);
       refresh(true);
       panel.close();
       if (page === "favoris") render();
@@ -825,6 +874,7 @@ document.addEventListener("click", (e) => {
       break;
     case "favorite": {
       const was = favorites.includes(id);
+      Vitrine.favorite(id, !was);
       favorites = was ? favorites.filter((f) => f !== id) : [...favorites, id];
       refresh(true);
       if (page === "favoris") {
@@ -855,7 +905,8 @@ document.addEventListener("click", (e) => {
       updateFilters();
       break;
     case "removeFilter":
-      if (key === "price") options.price = "";
+      if (key === "dispo") options.dispo = false;
+      else if (key === "price") options.price = "";
       else options[key].splice(Number(index), 1);
       changeOptions(options);
       break;
@@ -943,6 +994,11 @@ async function sync() {
   syncing = true;
   try {
     const doc = await rpc("rn_catalogue");
+    if (loaded && Vitrine.cloud() && (await Vitrine.update())) {
+      favorites = Vitrine.likes();
+      if (page === "favoris") render(true);
+      else refresh();
+    }
     const next = JSON.stringify(doc);
     if (code) {
       const value = Number(await rpc("rn_coupon", { coupon: code })) || 0;
@@ -960,6 +1016,7 @@ async function sync() {
       previousPhoto = photoIndex;
     if (keep) medias.clear();
     const hadCart = panel.open && !!$(".amount", panel);
+    Vitrine.catalog(doc);
     importCatalogue(doc);
     personalize();
     restoreCart();
@@ -978,7 +1035,13 @@ async function sync() {
       previousPhoto < chosen().photos.length
     )
       showPhoto(previousPhoto);
-    if (keep && page === "article" && prev && previousTone === currentTone && chosen()?.tailles.includes(prev)) {
+    if (
+      keep &&
+      page === "article" &&
+      prev &&
+      previousTone === currentTone &&
+      chosen()?.tailles.includes(prev)
+    ) {
       $$(".sizes button")
         .find((b) => b.dataset.size === prev)
         ?.click();
@@ -997,7 +1060,9 @@ async function sync() {
   }
 }
 main.innerHTML = '<div class="empty" role="status">Chargement de la collection…</div>';
-sync();
+Vitrine.start()
+  .catch(() => {})
+  .finally(sync);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) sync();
 });

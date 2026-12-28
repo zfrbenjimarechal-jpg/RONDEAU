@@ -18,6 +18,11 @@ const toneTotal = (c) => Object.values(c.stock).reduce((a, b) => a + Number(b), 
 const sum = (p) => p.colors.reduce((n, c) => n + toneTotal(c), 0);
 const names = { owner: "Propriétaire", editor: "Éditeur", stock: "Gestionnaire de stock" };
 const actions = {
+  zone: "Livraison",
+  saveDesign: "Projet enregistré",
+  archive: "Projet archivé",
+  status: "Commande",
+  review: "Demande prise en charge",
   product: "Fiche produit",
   stock: "Stock modifié",
   publish: "Visibilité",
@@ -35,6 +40,11 @@ const actions = {
   settings: "Paramètres",
 };
 const paths = {
+  atelier: "M3 19l1-5L16 2l6 6-12 12-7 1Z M13 5l6 6 M4 14l6 6",
+  ventes: "M4 20V9 M11 20V4 M18 20V13",
+  drops: "M12 2v10l6 3M6 4a10 10 0 1 0 12 0",
+  clients: "M9 4a4 4 0 1 0 .01 0M2 21v-2q0-4 7-4t7 4v2",
+  livraison: "M3 6h12v10H3z M15 9h4l3 4v3h-7 M7 18v1 M18 18v1",
   accueil: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   produits: "M8 3 2 6l2 6 3-1v10h10V11l3 1 2-6-6-3Q12 10 8 3Z",
   stocks: "M3 7l9-5 9 5v10l-9 5-9-5Z M3 7l9 5 9-5M12 12v10M7.5 4.5l9 5",
@@ -97,12 +107,17 @@ const heading = (title, desc, buttons = "") =>
   `<div class="heading"><div><h1>${esc(title)}</h1><p>${esc(desc)}</p></div><div class="row">${buttons}</div></div>`;
 const labels = {
   accueil: "Tableau de bord",
+  ventes: "Statistiques",
   produits: "Produits",
+  atelier: "Atelier",
+  drops: "Drops",
   stocks: "Stocks",
   collections: "Collections",
   promotions: "Promotions",
   boutique: "Personnalisation",
-  commandes: "Commandes et clients",
+  commandes: "Commandes",
+  clients: "Clients",
+  livraison: "Livraison",
   equipe: "Équipe",
   activite: "Historique",
   parametres: "Paramètres",
@@ -125,6 +140,8 @@ function toast(text, err = false) {
   timer = setTimeout(() => (box.className = ""), err ? 7500 : 3200);
 }
 function lock() {
+  Atelier.reset();
+  $("#printStudio")?.remove();
   state = null;
   items = [];
   user = null;
@@ -191,7 +208,7 @@ async function chargerProduits() {
   const uid = user?.id;
   const next = await rpc("rn_admin");
   if (!uid || user?.id !== uid) throw Error("Session fermée.");
-  if (next.version !== 14) throw Error("Installez la migration V1.4 avant de modifier les produits.");
+  if (next.version !== 20) throw Error("Installez la migration V2.0 avant de modifier les produits.");
   state = next;
   items = state.products.filter((p) => !p.removed);
   render();
@@ -208,7 +225,12 @@ function render() {
   section = available.includes(location.hash.slice(1).split("?")[0])
     ? location.hash.slice(1).split("?")[0]
     : "accueil";
-  const groups = { accueil: "Vue générale", produits: "Catalogue", boutique: "Boutique", equipe: "Administration" };
+  const groups = {
+    accueil: "Vue générale",
+    produits: "Catalogue",
+    boutique: "Boutique",
+    equipe: "Administration",
+  };
   $("#navigation").innerHTML = available
     .map(
       (k) =>
@@ -232,9 +254,16 @@ function render() {
     activite: () =>
       heading("Historique", "Les 100 dernières actions accessibles à votre rôle.") +
       `<div class="box pad">${activity(state.events)}</div>`,
-    commandes: future,
+    commandes: adminV2.busyBox,
+    clients: adminV2.busyBox,
+    ventes: adminV2.busyBox,
+    livraison: adminV2.shipping,
+    drops: adminV2.drops,
+    atelier: Atelier.shell,
   };
   view.innerHTML = pages[section]();
+  if (section === "atelier") Atelier.mount();
+  adminV2.mount();
   if ($("#results")) {
     const q = new URLSearchParams(location.hash.split("?")[1]);
     if (q.has("filter")) $("#filter").value = q.get("filter");
@@ -295,7 +324,12 @@ function overview() {
   return (
     heading(
       "Tableau de bord",
-      new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+      new Date().toLocaleDateString("fr-FR", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }),
       editor ? btn("new", "Ajouter un produit", "plus", "", "primary") : more("stocks", "Gérer les stocks"),
     ) +
     `<div class="cards">${stats.map(([t, v, sub, i, k]) => `<a class="stat" href="#${k}"><div class="metric">${t}${icon(i)}</div><strong>${v.toLocaleString("fr-FR")}</strong><small>${esc(sub)}</small></a>`).join("")}</div>
@@ -333,7 +367,9 @@ function listing(stock) {
     heading(
       stock ? "Stocks" : "Produits",
       stock
-        ? "Quantités par article, couleur et taille. Seuil d’alerte par article de " + state.threshold + " unités."
+        ? "Quantités par article, couleur et taille. Seuil d’alerte par article de " +
+            state.threshold +
+            " unités."
         : "Gérez les fiches et leur visibilité en boutique.",
       stock ? "" : btn("new", "Ajouter un produit", "plus", "", "primary"),
     ) +
@@ -354,7 +390,12 @@ function fillList() {
       p.removed === (f === "removed") &&
       (!c || p.categoryId === c) &&
       [p.name, ...p.colors.map((c) => c.name), p.category].join(" ").toLowerCase().includes(q) &&
-      ({ low: sum(p) > 0 && sum(p) <= state.threshold, out: sum(p) === 0, active: p.active, draft: !p.active }[f] ??
+      ({
+        low: sum(p) > 0 && sum(p) <= state.threshold,
+        out: sum(p) === 0,
+        active: p.active,
+        draft: !p.active,
+      }[f] ??
         true),
   );
   const rows = list.map(
@@ -396,7 +437,11 @@ function groupsView() {
   const group = (kind, title, list) =>
     `<section class="box">${topBar(title, btn(kind, "Créer", "plus"))}${
       !list.length
-        ? empty("Aucune collection", "Regroupez plusieurs produits pour les présenter ensemble.", "collections")
+        ? empty(
+            "Aucune collection",
+            "Regroupez plusieurs produits pour les présenter ensemble.",
+            "collections",
+          )
         : table(
             ["Nom", "Articles", "Ordre", "Actions"],
             list.map(
@@ -419,7 +464,7 @@ function promotions() {
   return (
     heading(
       "Promotions",
-      "Le meilleur prix entre le tarif de la fiche et les remises applicables est retenu. Les avantages ne se cumulent pas.",
+      "Le meilleur prix entre le tarif de la fiche et les remises applicables est retenu. Les codes en euros s’appliquent après les remises automatiques.",
       btn("promo", "Créer une promotion", "plus", "", "primary"),
     ) +
     `<div class="box">${
@@ -436,7 +481,7 @@ function promotions() {
                     : p.starts && Date.parse(p.starts) > now
                       ? badge("Prévue", "warn")
                       : badge("Active", "good");
-              return `<tr><td><strong>${esc(p.name)}</strong></td><td>${p.percent} %</td><td>${esc(p.code || "Automatique")}</td><td>${esc(p.starts ? date(p.starts) : "Immédiate")} → ${esc(p.ends ? date(p.ends) : "Sans fin")}</td><td>${s}</td><td>${mini("promo", "Modifier", "edit", p.id) + mini("dropPromo", "Supprimer", "trash", p.id, "danger")}</td></tr>`;
+              return `<tr><td><strong>${esc(p.name)}</strong></td><td>${p.kind === "fixed" ? money(p.cents / 100) : p.kind === "shipping" ? "Livraison offerte" : p.percent + " %"}</td><td>${esc(p.code || "Automatique")}</td><td>${esc(p.starts ? date(p.starts) : "Immédiate")} → ${esc(p.ends ? date(p.ends) : "Sans fin")}</td><td>${s}</td><td>${mini("promo", "Modifier", "edit", p.id) + mini("dropPromo", "Supprimer", "trash", p.id, "danger")}</td></tr>`;
             }),
           )
     }</div>`
@@ -444,20 +489,11 @@ function promotions() {
 }
 function team() {
   return (
-    heading(
-      "Équipe",
-      "Attribuez un rôle à un compte confirmé dans Supabase Auth.",
-      btn("member", "Ajouter un membre", "plus", "", "primary"),
-    ) +
-    `<div class="stack"><div class="box">
- ${table(
-   ["Compte", "Rôle", "Actions"],
-   state.members.map(
-     (m) =>
-       `<tr><td>${esc(m.email)}</td><td>${names[m.role]}</td><td>${m.id === user.id ? "Vous" : mini("member", "Modifier le rôle", "edit", m.id) + mini("revoke", "Retirer l’accès", "trash", m.id, "danger")}</td></tr>`,
-   ),
- )}</div>
- <div class="box pad stack"><h2>Droits de l’équipe</h2><p><b>Propriétaire</b> · Catalogue, boutique, paramètres et gestion des accès.</p><p><b>Éditeur</b> · Produits, stocks, collections, promotions et personnalisation.</p><p><b>Gestionnaire de stock</b> · Lecture de l’inventaire et modification des quantités uniquement.</p></div></div>`
+    heading("Équipe", "Accès verrouillé aux deux comptes d’origine.") +
+    table(
+      ["Compte", "Rôle"],
+      state.members.map((m) => `<tr><td>${esc(m.email)}</td><td>${esc(names[m.role])}</td></tr>`),
+    )
   );
 }
 function settings(appearance) {
@@ -474,7 +510,12 @@ function settings(appearance) {
     `<div class="stack">${
       appearance
         ? box("Accueil", s.title || "RONDEAU", "home", "edit") +
-          box("Logo et bannières", "Le logo d’origine reste disponible à tout moment.", "images", "boutique") +
+          box(
+            "Logo et bannières",
+            "Le logo d’origine reste disponible à tout moment.",
+            "images",
+            "boutique",
+          ) +
           box("Annonce et pied de page", s.footer || "© RONDEAU", "footer", "edit")
         : box("Informations de la boutique", s.store || "RONDEAU", "info", "edit") +
           box(
@@ -484,12 +525,6 @@ function settings(appearance) {
             "parametres",
           )
     }</div>`
-  );
-}
-function future() {
-  return (
-    heading("Commandes et clients", "Aucun service d’encaissement n’est relié à cette boutique.") +
-    `<section class="box pad stack">${icon("lock")}<h2>Vente en ligne non configurée</h2><p>Le panier calcule les prix et les réductions. Aucune commande, fiche client ou expédition n’est créée.</p><p>Pour activer les ventes, il faudra connecter un paiement côté serveur, vérifier chaque transaction et relier le suivi des expéditions. Les statistiques de ventes seront disponibles après cette intégration.</p></section>`
   );
 }
 function ask(title, text, yes = "Confirmer", danger = false) {
@@ -514,7 +549,8 @@ function openEditor(op, title, content, id = null, wide = false) {
 let tones = [],
   toneIndex = 0;
 const usual = ["XS", "S", "M", "L", "XL", "XXL", "Unique"];
-const chip = (hex) => `<i class="color-chip" style="--swatch:${/^#[\da-f]{6}$/i.test(hex) ? hex : "#999999"}"></i>`;
+const chip = (hex) =>
+  `<i class="color-chip" style="--swatch:${/^#[\da-f]{6}$/i.test(hex) ? hex : "#999999"}"></i>`;
 function newTone(first = false) {
   return { id: null, main: first, name: "", hex: "#191919", stock: {}, files: [] };
 }
@@ -540,8 +576,8 @@ function drawTone(i) {
   drawTabs();
   $("#toneFields").innerHTML = `<div class="tone-tools">
  <label>Nom de la couleur<input id="toneName" value="${esc(c.name)}" required maxlength="160" placeholder="Nom de la couleur"></label>
- <label>Pastille<input type="color" id="toneHex" value="${esc(c.hex)}" aria-label="Couleur de la pastille"></label>
-<label>Code HEX<input type="text" id="toneHexText" value="${esc(c.hex)}" placeholder="#FFFFFF" maxlength="7" pattern="#?[0-9a-fA-F]{6}" required></label>
+ <label>Code HEX<input type="text" id="colorCode" required maxlength="7" value="${esc(c.hex)}" pattern="#?[A-Fa-f0-9]{6}"></label>
+ <button type="button" id="copyColor">Copier</button><label>Pastille<input type="color" id="toneHex" value="${esc(c.hex)}" aria-label="Couleur de la pastille"></label>
  ${c.main ? '<strong class="main-tone">Couleur principale</strong>' : btn("mainTone", "Définir comme principale", "star")}
  ${tones.length > 1 ? mini("removeTone", "Supprimer cette couleur", "trash", i, "danger") : ""}</div>
  <div class="tone-stock"><h3>Tailles et stocks</h3>
@@ -554,26 +590,27 @@ function drawTone(i) {
     drawTabs();
   };
   $("#toneName").oninput = change;
-
-const syncColor = () => {
-  $("#toneHexText").value = $("#toneHex").value.toUpperCase();
-  change();
-};
-
-$("#toneHex").oninput = syncColor;
-$("#toneHex").onchange = syncColor;
-
-$("#toneHexText").oninput = () => {
-  const value = $("#toneHexText").value.trim();
-  if (/^#?[0-9a-fA-F]{6}$/.test(value)) {
-    $("#toneHex").value = "#" + value.replace("#", "");
+  const hexField = $("#colorCode");
+  hexField.oninput = () => {
+    if (hexField.checkValidity()) {
+      $("#toneHex").value = "#" + hexField.value.replace(/^#/, "");
+      change();
+    }
+  };
+  $("#copyColor").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($("#toneHex").value);
+      $("#copyColor").textContent = "Copié";
+    } catch {
+      hexField.select();
+      document.execCommand("copy");
+    }
+  };
+  $("#toneHex").oninput = () => {
+    hexField.value = $("#toneHex").value;
     change();
-  }
-};
-
-$("#toneHexText").onblur = () => {
-  syncColor();
-};
+  };
+  $("#toneHex").onchange = change;
   $("#sizeName").onkeydown = (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -598,6 +635,7 @@ function stockInputs(root) {
   return Object.fromEntries(q.filter((x) => x.value !== "").map((x) => [x.dataset.size, Number(x.value)]));
 }
 function rememberTone() {
+  if (!$("#colorCode").checkValidity()) throw Error("Saisissez un code HEX à six chiffres.");
   const c = tones[toneIndex];
   c.name = $("#toneName").value.trim();
   c.hex = $("#toneHex").value;
@@ -621,7 +659,8 @@ async function toneAction(op, i) {
       if (
         !(await ask(
           "Retirer cette couleur ?",
-          (tones[i].name || "Cette couleur") + " et ses tailles disparaîtront de la fiche après enregistrement.",
+          (tones[i].name || "Cette couleur") +
+            " et ses tailles disparaîtront de la fiche après enregistrement.",
           "Retirer",
           true,
         ))
@@ -745,7 +784,9 @@ function preview() {
  <h2>${money(Number(f.get("sale") || f.get("price")))}</h2>
  ${tones
    .map(
-     (c) => `<section class="stack"><b class="row">${chip(c.hex)}${esc(c.name)} ${c.main ? "· Principale" : ""}</b>
+     (
+       c,
+     ) => `<section class="stack"><b class="row">${chip(c.hex)}${esc(c.name)} ${c.main ? "· Principale" : ""}</b>
  <div class="gallery">${c.files.map((f) => photo(f)).join("") || img("", "sample")}</div>
  <div class="row" style="flex-wrap:wrap">${
    Object.entries(c.stock)
@@ -773,7 +814,9 @@ function collectionEditor(c, id, named) {
  ]
    .map(([key, title]) => {
      const assigned = state.collections.find((x) => x.signature === key && x.id !== c.id);
-     return assigned ? `<option disabled>${title} (${esc(assigned.name)})</option>` : opt(key, title, c.signature);
+     return assigned
+       ? `<option disabled>${title} (${esc(assigned.name)})</option>`
+       : opt(key, title, c.signature);
    })
    .join(
      "",
@@ -782,7 +825,11 @@ function collectionEditor(c, id, named) {
  ${field("coverFile", "Image de présentation", "", "file", 'accept="image/jpeg,image/png,image/webp"')}
  <small>Sans image, la première photo d’un article publié est utilisée, puis le logo RONDEAU.</small>
  ${btn("clearCover", "Retirer l’image", "trash", "", "danger")}</div></div>` +
-      check("published", "Publier la collection", c.published) +
+      field("opens", "Ouverture · heure locale", localTime(c.opens), "datetime-local") +
+      field("closes", "Fermeture", localTime(c.closes), "datetime-local") +
+      check("limited", "Édition limitée", c.limited) +
+      '<p class="wide">Laissez les dates vides pour une collection permanente. Avec des dates, les pièces sont masquées partout hors période et tant que la collection reste en brouillon. Activez aussi les fiches produits. Le nom du drop activé est annoncé avant ouverture.</p>' +
+      check("published", "Activer la collection", c.published) +
       check("featured", "Mettre à la une", c.featured) +
       `<div class="wide stack"><h3>Articles associés</h3><div class="picklist">${items.map((i) => `<label class="check"><input type="checkbox" name="items" value="${i.id}" ${c.items?.includes(i.id) ? "checked" : ""}>${img(i.images[0])}${esc(i.name)} · ${esc(i.colors.map((x) => x.name).join(" / "))} ${i.active ? "" : "(brouillon)"}</label>`).join("") || "Aucun produit"}</div></div>`,
     id || null,
@@ -843,8 +890,7 @@ function gallery() {
       (f, i) => `<figure>${photo(f)}${i === 0 ? "<small>Principale</small>" : ""}<div class="row">
  ${i ? mini("first", "Choisir comme principale", "star", i) + mini("left", "Déplacer à gauche", "left", i) : ""}
  ${i < files.length - 1 ? mini("right", "Déplacer à droite", "right", i) : ""}
- <button type="button" data-crop="${i}" title="Recadrer la photo">Recadrer</button>
-${mini("replace", "Remplacer", "edit", i)}${mini("remove", "Retirer la photo", "trash", i, "danger")}</div></figure>`,
+ ${mini("crop", "Recadrer", "boutique", i)}${mini("replace", "Remplacer", "edit", i)}${mini("remove", "Retirer la photo", "trash", i, "danger")}</div></figure>`,
     )
     .join("");
 }
@@ -869,8 +915,7 @@ function otherEditor(op, id) {
   const s = state.site,
     c = state.collections.find((x) => x.id === id) || {},
     cat = state.categories.find((x) => x.id === id) || {},
-    p = state.promos.find((x) => x.id === id) || {},
-    m = state.members.find((x) => x.id === id) || {};
+    p = state.promos.find((x) => x.id === id) || {};
   const named = (obj) =>
     field("name", "Nom", obj.name, "text", "required maxlength=80") +
     field("position", "Ordre", obj.position ?? 1, "number", "required min=0 max=9999");
@@ -885,10 +930,15 @@ function otherEditor(op, id) {
         op,
         "Promotion",
         field("name", "Nom interne", p.name, "text", "required maxlength=80") +
-          field("percent", "Réduction (%)", p.percent, "number", "min=0.01 max=100 step=0.01 required") +
+          `<label>Avantage<select name="kind">${opt("percent", "Pourcentage", p.kind) + opt("fixed", "Montant fixe", p.kind) + opt("shipping", "Livraison offerte", p.kind)}</select></label>` +
+          field("percent", "Réduction (%)", p.percent, "number", "min=0.01 max=100 step=0.01") +
+          field("cents", "Remise fixe (€)", p.cents ? p.cents / 100 : "", "number", "min=0.01 step=0.01") +
+          field("minimum", "Minimum panier (€)", p.minimum / 100 || 0, "number", "min=0 step=0.01") +
+          field("cap", "Utilisations maximum", p.cap, "number", "min=1") +
+          `<label>Produit<select name="article">${opt("", "Tous") + items.map((x) => opt(x.id, x.name, p.article)).join("")}</select></label><label>Ou collection<select name="edition">${opt("", "Toutes") + state.collections.map((x) => opt(x.id, x.name, p.edition)).join("")}</select></label>` +
           field(
             "code",
-            "Code panier, facultatif",
+            "Code (obligatoire sauf % global simple)",
             p.code,
             "text",
             'pattern="[A-Za-z0-9_\\-]{3,32}" maxlength=32 title="3 à 32 lettres sans accent, chiffres, _ ou -"',
@@ -898,15 +948,6 @@ function otherEditor(op, id) {
           field("starts", "Début", localTime(p.starts), "datetime-local") +
           field("ends", "Fin", localTime(p.ends), "datetime-local") +
           check("enabled", "Activer la promotion", p.enabled),
-      );
-    case "member":
-      return ed(
-        op,
-        "Accès de l’équipe",
-        field("email", "E-mail du compte confirmé", m.email, "email", m.id ? "readonly" : "required", true) +
-          `<label class="wide">Rôle<select name="role">${Object.entries(names)
-            .map(([k, v]) => opt(k, v, m.role || "stock"))
-            .join("")}</select></label>`,
       );
     case "home":
       return ed(
@@ -929,7 +970,10 @@ function otherEditor(op, id) {
         "Identité visuelle",
         ["logo", "banner", "banner2"]
           .map(
-            (k, i) => `<div class="stack"><h3>${["Logo", "Bannière d’accueil", "Bannière de fin de page"][i]}</h3>
+            (
+              k,
+              i,
+            ) => `<div class="stack"><h3>${["Logo", "Bannière d’accueil", "Bannière de fin de page"][i]}</h3>
   ${s[k] ? img(s[k], "sample") : i ? "Aucune image" : '<img class="sample" src="images/wordmark.webp" alt="Logo actuel">'}
   ${field(k, "Choisir une image", "", "file", 'accept="image/jpeg,image/png,image/webp"') + check("clear_" + k, i ? "Retirer la bannière" : "Rétablir le logo d’origine", false)}</div>`,
           )
@@ -973,9 +1017,21 @@ function otherEditor(op, id) {
         "settings",
         "Livraison et options",
         area("shipping", "Livraison et retours", s.shipping) +
-          field("shippingCost", "Frais de livraison (€)", s.shippingCost, "number", "min=0 step=0.01") +
-          field("freeFrom", "Livraison offerte dès (€)", s.freeFrom, "number", "min=0 step=0.01") +
-          field("threshold", "Seuil de stock faible", state.threshold, "number", "min=0 max=1000000 required") +
+          field(
+            "shippingCost",
+            "Ancienne indication (€) · sans zone active",
+            s.shippingCost,
+            "number",
+            "min=0 step=0.01",
+          ) +
+          field("freeFrom", "Ancien seuil (€) · sans zone active", s.freeFrom, "number", "min=0 step=0.01") +
+          field(
+            "threshold",
+            "Seuil de stock faible",
+            state.threshold,
+            "number",
+            "min=0 max=1000000 required",
+          ) +
           check("codes", "Accepter les codes dans le panier", s.codes !== false),
       );
   }
@@ -1007,7 +1063,6 @@ async function submit(e) {
   err.textContent = "";
   busy = true;
   try {
-    if (op === "member" && !(await ask("Confirmer l’accès", data.email + " · " + names[data.role]))) return;
     if (
       op === "product" &&
       data.active &&
@@ -1035,7 +1090,19 @@ async function submit(e) {
           state.products.some((p) => p.removed && p.id === key),
         ),
       ];
+    if (op === "collection")
+      for (const k of ["opens", "closes"]) if (data[k]) data[k] = new Date(data[k]).toISOString();
+    if (op === "promo" && data.kind !== "fixed") data.cents = "";
+    if (op === "promo" || op === "zone")
+      for (const k of ["cents", "minimum", "fee", "free_from"])
+        if (data[k]) data[k] = Math.round(Number(data[k]) * 100);
     if (op === "promo") {
+      if (
+        (data.kind === "percent" && !data.percent) ||
+        (data.kind === "fixed" && !data.cents) ||
+        (data.article && data.edition)
+      )
+        throw Error("Vérifiez la valeur de la remise et sélectionnez une seule cible.");
       for (const k of ["starts", "ends"]) if (data[k]) data[k] = new Date(data[k]).toISOString();
       if (data.starts && data.ends && data.starts >= data.ends)
         throw Error("La fin doit être postérieure au début.");
@@ -1070,7 +1137,8 @@ modal.onclose = () => {
 async function cancel() {
   if (
     !busy &&
-    (!dirty || (await ask("Quitter la fiche ?", "Les changements non enregistrés seront perdus.", "Quitter", true)))
+    (!dirty ||
+      (await ask("Quitter la fiche ?", "Les changements non enregistrés seront perdus.", "Quitter", true)))
   )
     modal.close();
 }
@@ -1092,6 +1160,15 @@ document.addEventListener("click", async (e) => {
         if (document.body.classList.contains("menu")) $("#navigation a").focus();
         return;
       case "logout": {
+        if (
+          Atelier.dirty() &&
+          !(await ask(
+            "Se déconnecter ?",
+            "Les changements non enregistrés de l’atelier seront perdus.",
+            "Quitter",
+          ))
+        )
+          return;
         const { error } = await db.auth.signOut({ scope: "local" });
         if (error) throw error;
         lock();
@@ -1125,6 +1202,10 @@ document.addEventListener("click", async (e) => {
         return preview();
       case "back":
         return $("#preview").close();
+      case "zone":
+        return adminV2.zone(id);
+      case "crop":
+        return await cropPhoto(i);
       case "replace": {
         const x = document.createElement("input");
         x.type = "file";
@@ -1148,8 +1229,7 @@ document.addEventListener("click", async (e) => {
       case "publish":
       case "dropCategory":
       case "dropCollection":
-      case "dropPromo":
-      case "revoke": {
+      case "dropPromo": {
         const title = {
           trash: "Mettre à la corbeille",
           restore: "Restaurer en brouillon",
@@ -1157,11 +1237,12 @@ document.addEventListener("click", async (e) => {
           dropCategory: "Supprimer la catégorie",
           dropCollection: "Supprimer la collection",
           dropPromo: "Supprimer la promotion",
-          revoke: "Retirer l’accès",
         }[op];
         const record =
           p ||
-          [...state.categories, ...state.collections, ...state.promos, ...state.members].find((x) => x.id === id);
+          [...state.categories, ...state.collections, ...state.promos, ...state.members].find(
+            (x) => x.id === id,
+          );
         if (
           !(await ask(
             title + " ?",
@@ -1197,7 +1278,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") document.body.classList.remove("menu");
 });
 window.addEventListener("beforeunload", (e) => {
-  if (dirty || busy) {
+  if (dirty || busy || Atelier.dirty()) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -1218,201 +1299,3 @@ $("#hamburger").innerHTML = icon("menu");
 $("#reload").innerHTML = icon("reload");
 $("#visit").innerHTML += icon("visit");
 verifierAdmin();
-
-
-// RONDEAU V1.4 - Recadrage des photos
-document.addEventListener("click", async (e) => {
-  const button = e.target.closest("#gallery [data-crop]");
-  if (!button) return;
-
-  e.preventDefault();
-  const index = Number(button.dataset.crop);
-  button.disabled = true;
-
-  try {
-    await openCropEditor(index);
-  } catch (error) {
-    alert("Recadrage impossible : " + error.message);
-  } finally {
-    button.disabled = false;
-  }
-});
-
-async function openCropEditor(index) {
-  const targetFiles = files;
-  const entry = targetFiles[index];
-  if (!entry) return;
-
-  let source = entry.file;
-
-  if (!source) {
-    const { data, error } = await db.storage
-      .from("products")
-      .download(entry.path);
-
-    if (error) throw error;
-    source = data;
-  }
-
-  const url = URL.createObjectURL(source);
-  const image = new Image();
-
-  try {
-    image.src = url;
-    await image.decode();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-
-  const dialog = document.createElement("dialog");
-  dialog.id = "cropDialog";
-
-  dialog.innerHTML = `
-    <h2>Recadrer la photo</h2>
-    <p>Déplacez la photo et ajustez le zoom.</p>
-
-    <div class="crop-stage">
-      <canvas width="900" height="1200"></canvas>
-    </div>
-
-    <div class="crop-controls">
-      <label>Zoom
-        <input type="range" min="1" max="4"
-          step="0.01" value="1">
-      </label>
-
-      <div class="crop-buttons">
-        <button type="button" data-reset>
-          Réinitialiser
-        </button>
-        <button type="button" data-cancel>
-          Annuler
-        </button>
-        <button type="button" class="primary" data-save>
-          Valider
-        </button>
-      </div>
-    </div>
-  `;
-
-  document.body.appendChild(dialog);
-
-  const canvas = dialog.querySelector("canvas");
-  const ctx = canvas.getContext("2d");
-  const zoom = dialog.querySelector("input");
-  const base = Math.max(
-    900 / image.naturalWidth,
-    1200 / image.naturalHeight
-  );
-
-  let x = 0;
-  let y = 0;
-  let drag = null;
-
-  function draw() {
-    const scale = base * Number(zoom.value);
-    const w = image.naturalWidth * scale;
-    const h = image.naturalHeight * scale;
-
-    const maxX = Math.max(0, (w - 900) / 2);
-    const maxY = Math.max(0, (h - 1200) / 2);
-
-    x = Math.max(-maxX, Math.min(maxX, x));
-    y = Math.max(-maxY, Math.min(maxY, y));
-
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, 900, 1200);
-
-    ctx.drawImage(
-      image,
-      (900 - w) / 2 + x,
-      (1200 - h) / 2 + y,
-      w,
-      h
-    );
-  }
-
-  zoom.oninput = draw;
-
-  canvas.onpointerdown = (e) => {
-    drag = {
-      x: e.clientX,
-      y: e.clientY
-    };
-
-    canvas.setPointerCapture(e.pointerId);
-  };
-
-  canvas.onpointermove = (e) => {
-    if (!drag) return;
-
-    const rect = canvas.getBoundingClientRect();
-
-    x += (e.clientX - drag.x) * 900 / rect.width;
-    y += (e.clientY - drag.y) * 1200 / rect.height;
-
-    drag = {
-      x: e.clientX,
-      y: e.clientY
-    };
-
-    draw();
-  };
-
-  canvas.onpointerup =
-  canvas.onpointercancel =
-  canvas.onlostpointercapture = () => {
-    drag = null;
-  };
-
-  dialog.querySelector("[data-reset]").onclick = () => {
-    zoom.value = 1;
-    x = 0;
-    y = 0;
-    draw();
-  };
-
-  dialog.querySelector("[data-cancel]").onclick = () => {
-    dialog.close();
-  };
-
-  dialog.querySelector("[data-save]").onclick = () => {
-    const save = dialog.querySelector("[data-save]");
-    save.disabled = true;
-
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        save.disabled = false;
-        alert("Impossible de créer la photo.");
-        return;
-      }
-
-      const file = new File(
-        [blob],
-        "photo-recadree.jpg",
-        { type: "image/jpeg" }
-      );
-
-      try {
-        validateFile(file);
-
-        targetFiles[index] = {
-          file,
-          url: localUrl(file)
-        };
-
-        dirty = true;
-        gallery();
-        dialog.close();
-      } catch (error) {
-        save.disabled = false;
-        alert(error.message);
-      }
-    }, "image/jpeg", 0.94);
-  };
-
-  dialog.onclose = () => dialog.remove();
-
-  dialog.showModal();
-  draw();
-}

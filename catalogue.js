@@ -62,6 +62,8 @@ function variant(product, id) {
 const variantLine = (line) => variant(item(line.id), line.colorId ?? line.id);
 const productHash = (a) => "#article/" + a.id + "?couleur=" + a.colorId;
 const compatible = (c, o) =>
-  (!o.color.length || o.color.includes(c.couleur)) && (!o.size.length || o.size.some((s) => c.tailles.includes(s)));
+  (!o.dispo || c.tailles.length > 0) &&
+  (!o.color.length || o.color.includes(c.couleur)) &&
+  (!o.size.length || o.size.some((s) => c.tailles.includes(s)));
 const featuredCollections = () =>
   COLLECTIONS.filter((c) => c.featured).sort((a, b) => Number(!!b.signature) - Number(!!a.signature));

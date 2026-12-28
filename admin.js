@@ -40,6 +40,7 @@ const actions = {
   settings: "Paramètres",
 };
 const paths = {
+  scene: "M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5m-9 5v10",
   atelier: "M3 19l1-5L16 2l6 6-12 12-7 1Z M13 5l6 6 M4 14l6 6",
   ventes: "M4 20V9 M11 20V4 M18 20V13",
   drops: "M12 2v10l6 3M6 4a10 10 0 1 0 12 0",
@@ -58,7 +59,6 @@ const paths = {
   plus: "M12 5v14M5 12h14",
   close: "M6 6l12 12M6 18 18 6",
   menu: "M3 6h18M3 12h18M3 18h18",
-  visit: "M14 4h6v6M20 4 9 15M10 5H4v15h15v-6",
   reload: "M20 9a9 9 0 1 0 0 7M20 3v6h-6",
   logout: "M10 4H4v16h6M10 12h12m-5-5 5 5-5 5",
   edit: "M4 16 17 3l4 4L8 20l-5 1ZM14 6l4 4",
@@ -110,6 +110,7 @@ const labels = {
   ventes: "Statistiques",
   produits: "Produits",
   atelier: "Atelier",
+  scene: "Vitrine 3D",
   drops: "Drops",
   stocks: "Stocks",
   collections: "Collections",
@@ -140,6 +141,8 @@ function toast(text, err = false) {
   timer = setTimeout(() => (box.className = ""), err ? 7500 : 3200);
 }
 function lock() {
+  Immersion.stop();
+  SceneAdmin.vider();
   Atelier.reset();
   $("#printStudio")?.remove();
   state = null;
@@ -155,6 +158,15 @@ function lock() {
   $("#identity").replaceChildren();
   medias.clear();
   document.body.classList.remove("menu");
+  refuser(false);
+}
+/** Compte connecté sans droits : sa session de client est conservée, rien n'est chargé. */
+function refuser(refus) {
+  $("#loginForm").hidden = refus;
+  $("#versCompte").hidden = !refus;
+  $("#invite").textContent = refus
+    ? "Cet espace est réservé à l’équipe RONDEAU."
+    : "Connectez-vous avec votre compte d’équipe.";
 }
 async function verifierAdmin() {
   try {
@@ -167,9 +179,11 @@ async function verifierAdmin() {
       message.textContent = "";
       return;
     }
-    if (!(await rpc("is_admin"))) {
-      await db.auth.signOut({ scope: "local" });
-      throw Error("Ce compte n’a pas accès à l’administration.");
+    if ((await rpc("is_admin")) !== true) {
+      lock();
+      refuser(true);
+      message.textContent = "Ce compte n’a pas accès à l’administration.";
+      return;
     }
     if (!session.user.email) throw Error("Compte sans adresse e-mail.");
     user = session.user;
@@ -202,7 +216,15 @@ $("#loginForm").onsubmit = async (e) => {
   }
 };
 db.auth.onAuthStateChange((event, session) => {
-  if (event === "SIGNED_OUT" || (user && session && session.user.id !== user.id)) lock();
+  // Déconnexion ou changement de compte, y compris depuis un onglet de la boutique.
+  if (event === "SIGNED_OUT") {
+    lock();
+    message.textContent = "";
+  } else if (user && session && session.user.id !== user.id) {
+    lock();
+    // hors du rappel : Supabase y garde la main sur la session
+    setTimeout(verifierAdmin);
+  }
 });
 async function chargerProduits() {
   const uid = user?.id;
@@ -260,8 +282,12 @@ function render() {
     livraison: adminV2.shipping,
     drops: adminV2.drops,
     atelier: Atelier.shell,
+    scene: SceneAdmin.shell,
   };
+  Immersion.stop();
+  if(section!=="atelier")Atelier.pause();
   view.innerHTML = pages[section]();
+  if(section==="scene")SceneAdmin.mount();
   if (section === "atelier") Atelier.mount();
   adminV2.mount();
   if ($("#results")) {
@@ -1286,16 +1312,20 @@ window.addEventListener("beforeunload", (e) => {
 document.addEventListener("visibilitychange", async () => {
   if (!document.hidden && user && !busy) {
     try {
-      if (!(await rpc("is_admin"))) {
+      if ((await rpc("is_admin")) !== true) {
         lock();
-        message.textContent = "Accès révoqué.";
+        await verifierAdmin();
       }
     } catch {
       toast("Impossible de vérifier les droits. Reconnectez-vous.", true);
     }
   }
 });
+// Page ressortie de l'historique du navigateur : les droits sont revérifiés avant tout affichage.
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
 $("#hamburger").innerHTML = icon("menu");
 $("#reload").innerHTML = icon("reload");
-$("#visit").innerHTML += icon("visit");
+$("#visit").insertAdjacentHTML("afterbegin", icon("left"));
 verifierAdmin();

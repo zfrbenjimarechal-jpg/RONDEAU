@@ -120,10 +120,14 @@ function swatches(a, compact = false) {
   const action = compact ? "cardTone" : "chooseTone";
   return `<div class="swatches ${compact ? "compact" : ""}" role="group" aria-label="Couleurs de ${escapeText(a.nom)}">${a.colors.map((c) => `<button type="button" class="swatch" data-action="${action}" data-id="${a.id}" data-tone="${c.colorId}" title="${escapeText(c.couleur)}${c.tailles.length ? "" : " · Épuisé"}" aria-label="${escapeText(c.couleur)}${c.tailles.length ? "" : " · Épuisé"}" aria-pressed="${a.colorId === c.colorId}"><span style="--ink-swatch:${c.hex}"></span></button>`).join("")}</div>`;
 }
+function pair(a) {
+  const hover = matchMedia("(any-hover: hover)").matches;
+  return picture(a) + (hover && a.photos.length > 1 ? picture(a, 1).replace('<img ', '<img aria-hidden="true" ') : '');
+}
 function card(a) {
   return `<article class="card">
     <a class="open-product" href="${productHash(a)}">
-      <div class="visual">${picture(a)}</div>
+      <div class="visual">${pair(a)}</div>
       <div class="card-text"><h3>${escapeText(a.nom)}</h3><span>${showPrice(a)}</span></div>
       <p>${escapeText(a.couleur)}${a.tailles.length ? "" : " · Épuisé"}</p>
     </a>${a.colors.length > 1 ? swatches(a, true) : ""}${heart(a)}
@@ -134,7 +138,7 @@ function changeCard(b) {
   if (!a) return;
   const root = b.closest(".card");
   $(".open-product", root).href = productHash(a);
-  $(".visual", root).innerHTML = picture(a);
+  $(".visual", root).innerHTML = pair(a);
   $("p", root).textContent = a.couleur + (a.tailles.length ? "" : " · Épuisé");
   $$(".swatch", root).forEach((node) => node.setAttribute("aria-pressed", node === b));
 }
@@ -177,20 +181,15 @@ function editions() {
   return `<section class="section editions"><h2>Collections</h2><div class="edition-grid">${groups.map((c, i) => editionLink(c, i + 1)).join("")}</div></section>`;
 }
 function home() {
-  const target = COLLECTIONS.find((c) => c.id === SITE.target);
-  return `${banner("banner")}<section class="intro section brand-field"><h1>${escapeText(SITE.title || "RONDEAU")}</h1>
- ${SITE.subtitle ? `<p>${escapeText(SITE.subtitle)}</p>` : ""}<a class="btn" href="#${target ? routeCollection(target) : "catalogue"}">${escapeText(SITE.button || "Découvrir la collection")}</a></section>
- ${editions()}
- ${
-   SITE.showNew !== false
-     ? rail(
-         ARTICLES.filter((a) => a.nouveau),
-         "Nouveautés",
-         "nouveautes",
-       )
-     : ""
- }
- ${
+  const next=Vitrine.nextDrop();
+  const live=COLLECTIONS.filter(c=>c.closes&&Date.parse(c.closes)>Date.now()).sort((a,b)=>Date.parse(a.closes)-Date.parse(b.closes))[0];
+  const drop=(c,up)=>c?`<section class="rn-drop"><div><small>${up?"Prochaine sortie":"Fin du drop"}</small><h2>${escapeText(c.name)}</h2></div><time data-count="${Date.parse(up?c.opens:c.closes)}"></time><a href="#${up?'sorties':routeCollection(c)}">${up?'Toutes les sorties':'Voir la collection'} ↗</a></section>`:"";
+  const fresh=ARTICLES.filter(a=>a.nouveau);
+  return `${Immersion.hero()}${banner("banner")}
+  ${SITE.showNew!==false?(fresh.length?rail(fresh,"Nouveautés","nouveautes"):rail(ARTICLES.slice(0,6),"La sélection")):""}
+  ${drop(live,false)}${editions()}${drop(next,true)}
+  ${Immersion.lookbook()}
+  ${
    SITE.showCats !== false && ARTICLES.length
      ? `<section class="categories section">
  <h2>Par catégorie</h2><div class="cat-list">${CATEGORIES.map((c) => {
@@ -465,7 +464,10 @@ function changeColor(id) {
   currentTone = id;
   photoIndex = 0;
   if (!a.tailles.includes(selected)) selected = defaultSize(a);
-  $(".gallery").innerHTML = galleryView(a);
+  const was3d=!!$(".rn-volume:not([hidden])");
+  Immersion.stop();
+  $(".gallery").innerHTML = Immersion.gallery(a,galleryView(a));
+  Immersion.galleryMount(a,was3d);
   $("#choice").innerHTML = sizesMarkup(a);
   history.replaceState(null, "", productHash(a));
   Vitrine.seo(a);
@@ -533,6 +535,7 @@ document.addEventListener(
 );
 document.addEventListener("keydown", (e) => {
   if (page !== "article" || !chosen() || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if ($(".rn-volume:not([hidden])")) return;
   if (panel.open && !panel.classList.contains("zoom")) return;
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     e.preventDefault();
@@ -551,7 +554,7 @@ function product(a) {
   return `<section class="section product">
     <nav class="crumb"><a href="#catalogue">Boutique</a> / <a href="#${cat}">${escapeText(a.categorie)}</a></nav>
     <div class="product-main">
-      <div class="gallery">${galleryView(a)}</div>
+      <div class="gallery">${Immersion.gallery(a,galleryView(a))}</div>
       <div class="details">
         <h1>${escapeText(a.nom)}</h1><p class="price">${showPrice(a)}</p>
         <div id="choice">${sizesMarkup(a)}</div>
@@ -770,6 +773,8 @@ function go(hash) {
 }
 function render(keep = false) {
   if (!loaded) return;
+  const keep3D = keep && !!$(".rn-volume:not([hidden])");
+  Immersion.stop();
   panel.close();
   const [route, params] = location.hash.slice(1).split("?");
   const [name, id] = route.split("/");
@@ -795,6 +800,8 @@ function render(keep = false) {
     page = "accueil";
     main.innerHTML = home();
   }
+  Immersion.mount(page,page==="article"?chosen():null,keep3D);
+  Vitrine.tick();
   Vitrine.seo(page === "article" ? chosen() : null);
   if (!keep) Client.count();
   document.title = (SITE.store || "RONDEAU") + " — " + title;
@@ -993,13 +1000,13 @@ async function sync() {
   if (syncing) return;
   syncing = true;
   try {
-    const doc = await rpc("rn_catalogue");
+    const [doc,visual] = await Promise.all([rpc("rn_catalogue"),Immersion.fetchSettings()]);
     if (loaded && Vitrine.cloud() && (await Vitrine.update())) {
       favorites = Vitrine.likes();
       if (page === "favoris") render(true);
       else refresh();
     }
-    const next = JSON.stringify(doc);
+    const next = JSON.stringify([doc,visual]);
     if (code) {
       const value = Number(await rpc("rn_coupon", { coupon: code })) || 0;
       if (value !== percent) {
@@ -1016,6 +1023,7 @@ async function sync() {
       previousPhoto = photoIndex;
     if (keep) medias.clear();
     const hadCart = panel.open && !!$(".amount", panel);
+    Immersion.apply(visual);
     Vitrine.catalog(doc);
     importCatalogue(doc);
     personalize();

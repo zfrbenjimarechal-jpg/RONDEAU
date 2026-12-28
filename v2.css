@@ -73,6 +73,13 @@
   border: 0;
   border-radius: 40px;
 }
+.r2 a.gestion {
+  background: #101010;
+  color: white;
+  border-radius: 40px;
+  padding: 13px 22px;
+  text-decoration: none;
+}
 .r2 input[type="checkbox"] {
   width: 20px;
   height: 20px;

@@ -220,6 +220,7 @@ const Vitrine = (() => {
     recent,
     seo,
     upcoming,
+    nextDrop: () => drops.slice().sort((a,b)=>Date.parse(a.opens)-Date.parse(b.opens))[0],
     guide,
     tick,
     shippingText,

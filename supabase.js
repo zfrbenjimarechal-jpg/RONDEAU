@@ -2,14 +2,22 @@ const SUPABASE_URL = "https://naedhncmqkvkorjplgfh.supabase.co";
 
 const SUPABASE_KEY = "sb_publishable_gxpVlF8vuWGRx7BD_obj2w_0X8D2AMZ";
 
-// Les visites de la boutique restent anonymes même avec un onglet admin ouvert.
 const backOffice = document.documentElement.hasAttribute("data-admin");
+// Une seule session pour tout le site : le compte de la boutique (client.js) et l'administration
+// partagent la même clé. Le catalogue public, lui, reste lu de façon anonyme.
+const SESSION_KEY = "rondeau-client-2";
+// L'ancienne session, propre à l'administration, est reprise une fois puis retirée.
+try {
+  const ancienne = localStorage.getItem("rondeau-admin-v13");
+  if (ancienne && !localStorage.getItem(SESSION_KEY)) localStorage.setItem(SESSION_KEY, ancienne);
+  localStorage.removeItem("rondeau-admin-v13");
+} catch {}
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: {
     persistSession: backOffice,
     autoRefreshToken: backOffice,
     detectSessionInUrl: false,
-    storageKey: backOffice ? "rondeau-admin-v13" : "rondeau-public-v13",
+    storageKey: backOffice ? SESSION_KEY : "rondeau-public-v13",
   },
 });
 async function rpc(name, args = {}) {

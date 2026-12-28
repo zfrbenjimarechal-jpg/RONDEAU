@@ -2,7 +2,7 @@
 const Client = (() => {
   const api = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: {
-      storageKey: "rondeau-client-2",
+      storageKey: SESSION_KEY,
       detectSessionInUrl: document.body.hasAttribute("data-account"),
       persistSession: true,
     },

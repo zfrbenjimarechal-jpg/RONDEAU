@@ -189,6 +189,9 @@ svg {
   min-height: 46px;
 }
 .auth > a {
+  display: block;
+  width: fit-content;
+  margin-top: 10px;
   font-size: 13px;
   color: var(--dim);
 }
@@ -1490,4 +1493,103 @@ summary {
   #printStudio p {
     margin: 18px 0;
   }
+}
+
+/* Espace de création, indépendant des vues du catalogue. */
+#atelier [hidden]{display:none!important}
+#atelier .workbench{grid-template-columns:minmax(200px,250px) minmax(320px,1fr) minmax(232px,290px)}
+#atelier .workbench .pad.stack{gap:13px}
+#atelier .volet{max-height:calc(100svh - 92px);overflow-y:auto;scrollbar-width:thin}
+#atelier .workbench label{min-width:0;font-size:12px}
+#atelier .workbench select,#atelier .workbench input:not([type=range]):not([type=checkbox]):not([type=color]){min-width:0;width:100%;padding:7px 9px;min-height:36px}
+#atelier .workbench input[type=color]{width:100%;height:36px;padding:3px}
+#atelier .pigment{min-height:24px;width:24px;min-width:24px;height:24px}
+#atelier details{border-top:1px solid #e8e8e8;padding-top:10px}
+#atelier summary{cursor:pointer;font-weight:600;font-size:13px}
+#atelier details .stack{gap:12px;padding-top:12px}
+#atelier .zones{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#atelier .zones label{display:flex;flex-direction:column;justify-content:flex-end}
+#atelier .reglette{display:flex;align-items:center;gap:8px}
+#atelier .reglette input[type=range]{flex:1;min-width:0;padding:0}
+#atelier .reglette output{min-width:34px;text-align:right;font-variant-numeric:tabular-nums;font-size:12px}
+#atelier .workbench .reglette input[type=number][data-cm]{width:62px;flex:none;padding:4px 5px;min-height:30px;text-align:right}
+#atelier .reglette b{font-weight:400;color:var(--dim)}
+#atelier .projets{gap:7px}
+#atelier #reprise{margin-top:8px;padding:7px 14px;background:#fff8e2;border-color:#ecdba4}
+#atelier .stage{gap:0;max-height:none;overflow:hidden;top:75px}
+#atelier .stage.depot{outline:3px dashed #2f7bff;outline-offset:-6px}
+#atelier .studio-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid #e8e8e8}
+#atelier .studio-bar .studio-row{padding:0;gap:5px}
+#atelier .studio-bar button{padding:6px 11px;min-height:32px}
+#atelier .faces button[data-nombre]:not([data-nombre=""]):after{content:attr(data-nombre);font-size:10px;line-height:15px;min-width:15px;border-radius:9px;background:#8883;padding:0 4px}
+#atelier .studio-bar button:disabled{opacity:.35;cursor:default}
+#atelier .switch3d{display:flex;align-items:center;border-radius:28px;padding:3px;background:#ededed}
+#atelier .switch3d button{padding:7px 16px;min-height:30px;line-height:1;border:0;border-radius:25px;background:none;color:#222}
+#atelier .switch3d [aria-pressed=true],#atelier .tools3d [aria-pressed=true]{color:white;background:#101010}
+#rn-studio{position:relative;overflow:hidden;isolation:isolate;height:clamp(420px,calc(100svh - 225px),1200px);background:var(--studio-bg,#ecebe7)}
+#rn-studio:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 42% 28%,#fff2,transparent 45%,#0001 100%)}
+#rn-studio .rn-stage{position:absolute;inset:0;width:auto;height:auto;touch-action:none;cursor:grab}
+#rn-studio .rn-stage[data-pan=true]{cursor:default}
+#rn-studio .rn-stage:active{cursor:grabbing}
+#rn-studio .rn-stage:focus-visible{outline:2px solid #2f7bff;outline-offset:-3px}
+#rn-studio canvas{pointer-events:none;position:absolute;inset:0;width:100%;height:100%;opacity:1}
+#rn-studio .rn-status{pointer-events:none;position:absolute;top:11px;left:11px;bottom:auto;transform:none;font:600 10px Inter,Arial,sans-serif;letter-spacing:.035em;background:#ffffffe0;color:#333;border-radius:20px;padding:6px 9px}
+#rn-studio .tools3d{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);flex-wrap:nowrap;gap:1px;max-width:99%;background:#fffe;border-radius:27px;padding:4px;box-shadow:0 6px 18px #0001}
+#rn-studio .tools3d button{background:transparent;color:#151515;min-height:32px;border:none;padding:6px 10px;white-space:nowrap;min-width:30px;font-size:12px;border-radius:17px}
+#rn-studio .tools3d button:hover,#rn-studio .tools3d button[aria-pressed=true]{background:#141414;color:white}
+#rn-studio [data-zoom]{min-width:46px;text-align:center;font-size:12px;font-variant-numeric:tabular-nums}
+#atelier .studio-options{padding:11px 15px 9px;display:grid;grid-template-columns:1.1fr 1.2fr 1.1fr 1.1fr 52px;gap:14px;border-bottom:1px solid #eaeaea}
+#atelier .studio-options label{font-size:11px}
+#atelier .stage>.studio-row{padding:9px 12px}
+#atelier .atelier-export{border-top:1px solid #e8e8e8;padding-top:15px;gap:10px}
+#atelier .workbench .atelier-export select{flex:1 1 110px;width:auto;font-size:12px}
+#atelier .atelier-export .check{flex:none;font-size:12px}
+#atelier .pile{display:flex;flex-direction:column;gap:4px}
+#atelier .calque{display:grid;grid-template-columns:32px minmax(0,1fr) auto auto;align-items:center;gap:4px;padding:3px;border:1px solid #e6e6e8;border-radius:9px;background:#fff;cursor:grab}
+#atelier .calque.actif{border-color:#2f7bff;box-shadow:0 0 0 1px #2f7bff}
+#atelier .calque.cache .nom,#atelier .calque.cache img{opacity:.4}
+#atelier .calque img,#atelier .calque i{width:32px;height:32px;object-fit:contain;background:#ececee;border-radius:6px;display:grid;place-items:center;font:700 16px Georgia,serif}
+#atelier .calque i{background:#9b9ba0}
+#atelier .calque .inverse{filter:invert(1);background:#dcdcdc}
+#atelier .calque button{border:0;background:none;padding:5px;min-height:30px;font-size:12px}
+#atelier .calque .nom{justify-content:flex-start;overflow:hidden;text-overflow:ellipsis;display:block;text-align:left}
+#atelier .calque .mini{font-weight:400;font-size:11px;color:var(--dim)}
+#atelier .reglages{border-top:1px solid #e8e8e8;padding-top:12px}
+#atelier .atelier-send{padding-top:15px;border-top:1px solid #e8e8e8}
+#atelier .atelier-send button{font-size:13px}
+#atelier [data-bind=notes]{min-height:80px}
+body.atelier-plein{overflow:hidden}
+#atelier.plein{position:fixed;inset:0;z-index:60;background:var(--paper);padding:8px;display:flex;flex-direction:column;overflow:hidden}
+#atelier.plein .projets{padding:7px 12px;flex:none}
+#atelier.plein .workbench{flex:1;min-height:0;margin-top:8px;gap:8px;align-items:stretch}
+#atelier.plein .volet{max-height:none;height:100%}
+#atelier.plein .stage{position:relative;top:0;display:flex;flex-direction:column;min-height:0}
+#atelier.plein #rn-studio{flex:1;height:auto;min-height:0}
+.fiche-essai{border:0;border-radius:16px;padding:22px;width:min(560px,94vw)}
+.fiche-essai::backdrop{background:#0007}
+.fiche-essai img{border-radius:8px;background:#eee}
+.fiche-essai .stack{gap:14px}
+#printStudio .vues{display:flex;gap:2%}
+#printStudio table{width:100%;border-collapse:collapse;font-size:11px}
+#printStudio th,#printStudio td{border:1px solid #bbb;padding:5px 7px;text-align:left}
+#printStudio .puce{display:inline-block;width:12px;height:12px;border:1px solid #999;border-radius:50%;vertical-align:-2px;margin-right:4px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+#notice:not(:empty){position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#121212;color:white;z-index:80;padding:14px 20px;border-radius:15px;box-shadow:0 4px 20px #0002}
+@media(max-width:1300px){#atelier .studio-options{grid-template-columns:1fr 1fr 1fr}#atelier .studio-bar{justify-content:center}}
+@media(max-width:1150px){
+ #atelier .workbench{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ #atelier .stage{grid-column:1/-1;grid-row:1;position:static}
+ #atelier .volet{max-height:none}
+ #atelier.plein{overflow:auto;display:block}
+ #atelier.plein #rn-studio{height:72svh}
+ #atelier.plein .volet{height:auto}
+}
+@media(max-width:720px){
+ #atelier .workbench{display:flex}
+ #atelier .stage{order:-1;overflow:clip}
+ #atelier .stage>.studio-row{padding:9px 6px}
+ #atelier .studio-bar button{padding:6px 9px;font-size:11px}
+ #rn-studio{height:clamp(320px,58svh,620px)}
+ #rn-studio .tools3d button{padding:5px 7px;min-width:26px;font-size:11px}
+ #atelier .studio-options{grid-template-columns:1fr 1fr}
+ #atelier .workbench select,#atelier .workbench input:not([type=range]):not([type=checkbox]):not([type=color]){font-size:16px}
 }

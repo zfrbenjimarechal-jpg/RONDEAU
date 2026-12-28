@@ -6,21 +6,24 @@
     <meta name="robots" content="noindex,nofollow" />
     <title>RONDEAU — Administration</title>
     <link rel="icon" href="images/logo.webp" />
-    <link rel="stylesheet" href="admin.css?v=2.0" />
+    <link rel="stylesheet" href="admin.css?v=3" />
+    <link rel="stylesheet" href="immersion.css?v=3" />
+    <script defer src="immersion.js?v=3"></script>
     <script defer src="vendor/supabase-2.90.1.js"></script>
-    <script defer src="supabase.js?v=2.0"></script>
-    <script defer src="commerce.js?v=2.0"></script>
-    <script defer src="atelier.js?v=2.0"></script>
-    <script defer src="admin-v2.js?v=2.0"></script>
-    <script defer src="admin.js?v=2.0"></script>
+    <script defer src="supabase.js?v=3"></script>
+    <script defer src="commerce.js?v=3"></script>
+    <script defer src="atelier.js?v=3"></script>
+    <script defer src="admin-v2.js?v=3"></script>
+    <script defer src="scene-admin.js?v=3"></script>
+    <script defer src="admin.js?v=3"></script>
   </head>
   <body>
     <section id="login">
       <div class="auth">
         <img src="images/wordmark.webp" alt="RONDEAU" width="172" />
         <h1>Administration</h1>
-        <p>Connectez-vous avec votre compte d’équipe.</p>
-        <form id="loginForm" method="post">
+        <p id="invite">Un instant…</p>
+        <form id="loginForm" method="post" hidden>
           <label>Adresse e-mail<input id="email" type="email" autocomplete="username" required /></label>
           <label
             >Mot de passe<input id="password" type="password" autocomplete="current-password" required
@@ -28,6 +31,7 @@
           <button type="submit" class="primary">Se connecter</button>
         </form>
         <p id="message" role="status">Vérification de la session…</p>
+        <a href="compte.html" id="versCompte" hidden>Ouvrir mon compte</a>
         <a href="index.html">← Retour à la boutique</a>
       </div>
     </section>
@@ -46,7 +50,7 @@
           </div>
           <div class="row">
             <button data-op="reload" id="reload" aria-label="Actualiser" title="Actualiser"></button
-            ><a href="index.html" target="_blank" rel="noopener" class="btn" id="visit">Voir la boutique</a>
+            ><a href="index.html" class="btn" id="visit">Retour à la boutique</a>
           </div>
         </header>
         <div class="canvas" id="view"></div>

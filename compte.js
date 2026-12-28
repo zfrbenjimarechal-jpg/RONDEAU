@@ -17,6 +17,7 @@
   let ready = false;
   let recovery = params.has("reset") || location.hash.includes("type=recovery"),
     me,
+    gestion = false,
     zones = [],
     req,
     attempt,
@@ -95,7 +96,7 @@
   }
   function draw() {
     const p = me.profile;
-    out.innerHTML = `<div class="rrow title"><h1>Mon compte</h1>${btn("logout", "Déconnexion")}</div><p>${esc(p.email)} · <a href="index.html#favoris">Mes favoris ↗</a></p>
+    out.innerHTML = `<div class="rrow title"><h1>Mon compte</h1><div class="rrow">${gestion ? '<a class="gestion" href="admin.html">Accéder à la gestion</a>' : ""}${btn("logout", "Déconnexion")}</div></div><p>${esc(p.email)} · <a href="index.html#favoris">Mes favoris ↗</a></p>
  <div class="account-grid"><div>${paymentBox() + delivery()}
  <section class="rnbox"><h2>Profil</h2>${form("profile", field("name", "Prénom et nom", p.full_name, "maxlength=140") + `<label class="inline"><input name="marketing" type="checkbox" ${p.marketing ? "checked" : ""}>Je souhaite recevoir les actualités par e-mail.</label>`, "Mettre à jour")}
  ${p.erase_at ? "<p>Demande de suppression enregistrée.</p>" : btn("erase", "Demander la suppression du compte")}</section>
@@ -112,6 +113,15 @@
      .join("") || "<p>Pas encore de commande.</p>"
  }</section></div></div>`;
   }
+  /** Seule la réponse du serveur compte. Le bouton n'ouvre aucun droit : l'administration revérifie tout. */
+  async function droits() {
+    try {
+      const { data, error } = await api.rpc("is_admin");
+      return !error && data === true;
+    } catch {
+      return false;
+    }
+  }
   async function load() {
     let g = ++generation;
     if (!ready) {
@@ -127,6 +137,7 @@
     }
     if (!(await Client.session())) {
       me = null;
+      gestion = false;
       authPage();
       return;
     }
@@ -134,10 +145,11 @@
       authPage("reset");
       return;
     }
-    let data = await Client.call();
+    const [data, admin] = await Promise.all([Client.call(), droits()]);
     if (checkout) zones = (await rpc("rn_catalogue")).zones || [];
     if (g !== generation) return;
     me = data;
+    gestion = admin;
     draw();
     let o = me.orders.find((x) => x.id === params.get("retour"));
     if (o) {
@@ -289,9 +301,12 @@
     if (e.target.closest("[data-mode=quote]")) $("#quote").replaceChildren();
   };
   auth.onAuthStateChange((event, s) => {
-    if (event === "SIGNED_OUT" || (me && s && s.user.email !== me.profile.email)) {
+    // Un autre compte vient d'être ouvert dans un autre onglet, boutique ou administration.
+    if (me && s && s.user.email !== me.profile.email) return location.reload();
+    if (event === "SIGNED_OUT") {
       generation++;
       me = null;
+      gestion = false;
       clearTimeout(refreshTimer);
       authPage();
     }

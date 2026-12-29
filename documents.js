@@ -521,6 +521,18 @@ const DocumentsRondeau = (() => {
     "Vue tableau",
   );
 
+  group("Lookbook", "layers");
+  guide("lookbook","Publier un look interactif","Reliez les vêtements d’une photographie aux fiches existantes.","lookbook",[
+    "Préparer la photo|Ouvrez **Lookbook** puis **Nouvelle photo**. Importez un JPG, PNG ou WebP de 20 Mo maximum. Donnez un titre descriptif et ajoutez votre légende.",
+    "Composer la série|Dans **Ordre**, saisissez par exemple 10, 20 puis 30. Les deux premiers looks visibles apparaissent sur l’accueil. Pour intercaler une photo, utilisez 15.",
+    "Identifier une pièce|Choisissez un **Article à placer** et touchez le vêtement sur la photo. Autre possibilité, cliquez sur **Ajouter au centre** et déplacez le point avec les flèches. Répétez pour chaque article, jusqu’à 12 points.",
+    "Ajuster les repères|Faites glisser chaque point. Pour changer de produit, cliquez sur **Retirer** puis placez le bon article. Vérifiez tous les points après un changement de photo.",
+    "Tester puis publier|Cliquez sur **Prévisualiser** et touchez chaque point pour lire son nom. Cliquez sur **Fermer**. Laissez **Publier dans la boutique** décoché pour un brouillon ou cochez pour publier. Cliquez sur **Enregistrer**.",
+    "Mettre à jour|Sélectionnez le titre dans la liste et modifiez le contenu. Pour masquer la photo, décochez la publication puis enregistrez. **Supprimer** retire définitivement cette photo sans effacer les fiches. Si la version a changé, actualisez et reprenez les modifications."
+  ],"Dans la boutique, vérifiez les prix, les couleurs et les liens. Un article masqué rend la photo associée invisible. La vue 3D dépend de la configuration de la fiche.",
+  "Utilisez uniquement des images autorisées. Éloignez les points des bords et les uns des autres. Enregistrez avant de quitter la rubrique.",
+  "lookbook photographie point repère interactif publier position légende",null);
+
   const paths = {
     book: "M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14",
     shirt: "M9 3 3 6 1 11l5 2v8h12v-8l5-2-2-5-6-3a3 3 0 0 1-6 0Z M6 13V9m12 4V9",
@@ -668,6 +680,7 @@ const DocumentsRondeau = (() => {
     "exports",
   ]);
   function figure(g, paper) {
+    if (!g.shot) return "";
     const pic = `<img src="images/manuel/${g.shot}.webp" alt="${esc(g.title)}. ${esc(g.keys.map((k, i) => "Repère " + (i + 1) + " · " + k).join(". "))}">`;
     return `<figure class="rd-fig ${portrait.has(g.shot) ? "rd-tall" : ""}">
        ${paper ? pic : `<button class="rd-shot" data-rd="zoom" type="button" aria-label="Agrandir la capture annotée">${pic}<span>${pict("zoom")}</span></button>`}

@@ -120,6 +120,7 @@ const Immersion = (() => {
       if (signal.aborted) return;
       control.abort();
       root.classList.remove("is-live");
+      if (root.closest(".rn-volume")) root.classList.add("rn-fallback");
       root.querySelector(".rn-stage").tabIndex = -1;
       const message = root.querySelector(".rn-status");
       const img = root.querySelector(".rn-poster img"),
@@ -298,6 +299,7 @@ const Immersion = (() => {
       volume = root?.querySelector(".rn-volume");
     if (!volume) return;
     function switchTo(active) {
+      if (active && !volume.hidden && volume.querySelector(".rn-view:not(.rn-fallback)")) return;
       root
         .querySelectorAll("[data-tab]")
         .forEach((b) =>
@@ -319,6 +321,17 @@ const Immersion = (() => {
     root
       .querySelectorAll("[data-tab]")
       .forEach((b) => (b.onclick = () => switchTo(b.dataset.tab === "3d")));
+    // Préparer le lecteur au survol ou au focus, sans charger de données client.
+    const tab = root.querySelector('[data-tab="3d"]');
+    const prepare = () => {
+      if (navigator.connection?.saveData || !volume.hidden) return;
+      const module = config(a.id).custom
+        ? import("./images/scene/studio.js?accueil")
+        : import("./images/scene/lecteur.js?accueil");
+      module.catch(() => {});
+    };
+    tab?.addEventListener("pointerenter", prepare, {once:true});
+    tab?.addEventListener("focus", prepare, {once:true});
     if (open) switchTo(true);
   }
   function lookbook() {

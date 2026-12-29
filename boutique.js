@@ -188,7 +188,7 @@ function home() {
   return `${Immersion.hero()}${banner("banner")}
   ${SITE.showNew!==false?(fresh.length?rail(fresh,"Nouveautés","nouveautes"):rail(ARTICLES.slice(0,6),"La sélection")):""}
   ${drop(live,false)}${editions()}${drop(next,true)}
-  ${Immersion.lookbook()}
+  ${Immersion.lookbook()}${Lookbook.shell(true)}
   ${
    SITE.showCats !== false && ARTICLES.length
      ? `<section class="categories section">
@@ -212,12 +212,11 @@ function navigation() {
     .map((c) => `<a href="#${routeCat(c)}">${escapeText(c.name)}</a>`)
     .join("");
   $(".desktop").innerHTML =
-    `<a href="#catalogue">Catalogue</a>${links || cats}<a class="rn-news" href="#nouveautes">Nouveautés</a><a href="#sorties">Drops</a><button type="button" data-action="menu">Plus ${icon("down")}</button>`;
+    `<a href="#catalogue">Catalogue</a>${links || cats}<a class="rn-news" href="#nouveautes">Nouveautés</a><a href="#sorties">Drops</a><a href="#lookbook">Lookbook</a><button type="button" data-action="menu">Plus ${icon("down")}</button>`;
   $("#mobile-collections")?.remove();
-  if (links)
-    $("#entete").insertAdjacentHTML(
+  $("#entete").insertAdjacentHTML(
       "beforeend",
-      `<nav id="mobile-collections" aria-label="Collections">${links}</nav>`,
+      `<nav id="mobile-collections" aria-label="Collections">${links}<a href="#lookbook">Lookbook</a></nav>`,
     );
 }
 
@@ -578,7 +577,7 @@ function openPanel(title, html, footer = "", type = "") {
 function menu() {
   openPanel(
     "Menu",
-    `<div class="menu-links">${[["accueil", "Accueil"], ["sorties", "Prochaines sorties"], ...Object.entries(sections).filter(([id]) => id !== "recherche")].map(([key, title]) => `<a href="#${key}">${escapeText(title)} ${icon("right")}</a>`).join("")}</div>`,
+    `<div class="menu-links">${[["accueil", "Accueil"], ["lookbook", "Lookbook"], ["sorties", "Prochaines sorties"], ...Object.entries(sections).filter(([id]) => id !== "recherche")].map(([key, title]) => `<a href="#${key}">${escapeText(title)} ${icon("right")}</a>`).join("")}</div>`,
   );
 }
 function mini(a) {
@@ -791,6 +790,9 @@ function render(keep = false) {
     title = item(id).nom;
   } else if (page === "article") {
     main.innerHTML = empty("Article indisponible", "Cet article ne figure pas au catalogue.", shopLink);
+  } else if (page === "lookbook") {
+    title = "Lookbook";
+    main.innerHTML = Lookbook.shell(false);
   } else if (page === "sorties") {
     title = "Prochaines sorties";
     main.innerHTML = Vitrine.upcoming();
@@ -802,7 +804,8 @@ function render(keep = false) {
     page = "accueil";
     main.innerHTML = home();
   }
-  Immersion.mount(page,page==="article"?chosen():null,keep3D);
+  Immersion.mount(page,page==="article"?chosen():null,keep3D || (!keep && search.get("vue")==="3d"));
+  Lookbook.mount(page==="accueil");
   Vitrine.tick();
   Vitrine.seo(page === "article" ? chosen() : null);
   if (!keep) Client.count();

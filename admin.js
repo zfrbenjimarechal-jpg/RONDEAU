@@ -40,6 +40,7 @@ const actions = {
   settings: "Paramètres",
 };
 const paths = {
+  lookbook: "M3 4h18v16H3z M3 16l6-6 5 5 3-3 4 4 M15 8h1",
   documents: "M5 2h9l5 5v15H5z M14 2v6h5 M8 12h8 M8 16h8",
   scene: "M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5m-9 5v10",
   atelier: "M3 19l1-5L16 2l6 6-12 12-7 1Z M13 5l6 6 M4 14l6 6",
@@ -117,6 +118,7 @@ const labels = {
   collections: "Collections",
   promotions: "Promotions",
   boutique: "Personnalisation",
+  lookbook: "Lookbook",
   commandes: "Commandes",
   clients: "Clients",
   livraison: "Livraison",
@@ -287,12 +289,14 @@ function render() {
     drops: adminV2.drops,
     atelier: Atelier.shell,
     scene: SceneAdmin.shell,
+    lookbook: Editorial.shell,
   };
   Immersion.stop();
   if(section!=="atelier")Atelier.pause();
   view.innerHTML = pages[section]();
   if (section === "documents") DocumentsRondeau.mount(view);
   if(section==="scene")SceneAdmin.mount();
+  if(section==="lookbook")Editorial.mount();
   if (section === "atelier") Atelier.mount();
   adminV2.mount();
   if (section === "accueil") adminV2.apercu();
